@@ -29,7 +29,9 @@ type Config struct {
 	// PromptFontSize is the message box's text size; 0 = font_size - 2.
 	PromptFontSize float32 `toml:"prompt_font_size"`
 	UIScale        float32 `toml:"ui_scale"` // extra zoom factor; 0 or 1 = normal
-	Connector      string  `toml:"connector"`
+	// ScrollSpeed multiplies trackpad scrolling; 1 = the same distance as other apps.
+	ScrollSpeed float32 `toml:"scroll_speed"`
+	Connector   string  `toml:"connector"`
 	// HiddenOptions lists session settings (by name or id) not shown as dropdowns.
 	HiddenOptions []string `toml:"hidden_options"`
 	// PromptSuggestions shows Claude's predicted next prompt in the message box.
@@ -78,6 +80,7 @@ func defaultConfig() Config {
 		Font:          "Ubuntu",
 		MonoFont:      "Ubuntu Mono",
 		FontSize:      18,
+		ScrollSpeed:   1,
 		Connector:     "~/.local/lib/claude-agent-acp/current/claude-agent-acp",
 		HiddenOptions: []string{"Fast mode", "Agent"},
 		Accounts:      detectAccounts(),
@@ -189,6 +192,10 @@ func loadConfig() Config {
 	}
 	if c.MonoFont == "" {
 		c.MonoFont = cfg.MonoFont
+	}
+	if c.ScrollSpeed <= 0 {
+		c.ScrollSpeed = 1
+		dirty = true
 	}
 	if c.FontSize == 0 {
 		c.FontSize = cfg.FontSize

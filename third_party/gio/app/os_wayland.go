@@ -795,6 +795,9 @@ func gio_onDataDeviceOffer(data unsafe.Pointer, dataDev *C.struct_wl_data_device
 	s.offers[id] = nil
 }
 
+// TouchpadScrollScale multiplies smooth (trackpad) scrolling (ccdesk patch).
+var TouchpadScrollScale float32 = 1
+
 // ExternalDragHook is called when an external drag with acceptable data enters
 // (true) or leaves/finishes (false) a window. ccdesk patch.
 var ExternalDragHook func(active bool)
@@ -1979,6 +1982,12 @@ func (w *window) flushScroll() {
 	}
 	if w.scroll.steps.Y != 0 {
 		w.scroll.dist.Y *= discreteScale
+	}
+	// ccdesk patch: smooth (trackpad) scroll distances arrive in surface-local
+	// units, while Gio scrolls in buffer pixels, so at scale 2 a swipe moved half
+	// as far as in other apps. Scale them, plus a user-adjustable factor.
+	if w.scroll.steps == (image.Point{}) {
+		w.scroll.dist = w.scroll.dist.Mul(float32(w.scale) * TouchpadScrollScale)
 	}
 	total := w.scroll.dist.Add(fling)
 	if total == (f32.Point{}) {

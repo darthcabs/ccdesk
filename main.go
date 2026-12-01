@@ -16,6 +16,8 @@ import (
 func readCloser(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(s)) }
 
 func main() {
+	setupLogging()
+	log.Printf("ccdesk starting (pid %d)", os.Getpid())
 	cfg := loadConfig()
 	a := &App{cfg: cfg, sessions: map[string]*Session{}}
 	for i := range a.cfg.Accounts {
@@ -39,6 +41,16 @@ func main() {
 			go a.startAccount(acct)
 		}
 		go watchTheme(a)
+		go watchdog(a, 5*time.Second)
+		if os.Getenv("CCDESK_TESTFREEZE") != "" { // test: freeze the UI for 7 s
+			go func() {
+				time.Sleep(3 * time.Second)
+				a.mu.Lock()
+				time.Sleep(7 * time.Second)
+				a.mu.Unlock()
+			}()
+		}
+		app.TouchpadScrollScale = cfg.ScrollSpeed
 		if n := os.Getenv("CCDESK_NEW"); n != "" { // debug: start on a new-session draft
 			for _, acct := range a.accounts {
 				if acct.Cfg.Name == n {
