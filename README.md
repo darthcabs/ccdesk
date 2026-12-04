@@ -79,6 +79,8 @@ permissions and history, exactly as they are in the terminal.
 - **Prompt suggestions.** After a turn, Claude's predicted next prompt appears greyed out in the
   message box; press → or Tab to take it.
 - **Slash-command autocomplete** for every command and skill the session offers.
+- **`@` file mentions** with autocomplete: fuzzy search across the project (respecting `.gitignore`), or browse
+  any folder with `@~/` and `@/`.
 - **Session controls** under the message box: permission mode, model and effort.
 
 ### Accounts and looks
@@ -188,6 +190,7 @@ Then start **ccdesk** from your app launcher, or run `ccdesk`.
 | Paste image | Ctrl+V |
 | Take the suggested prompt | → or Tab, while the message box is empty |
 | Slash-command list | type `/`, then ↑ ↓ to choose, Tab or Enter to insert, Esc to close |
+| Mention a file | type `@` and part of a path or name (fuzzy, within the project; `@~/` or `@/` browse anywhere), then ↑ ↓, Tab or Enter |
 | Scroll a page | PgUp / PgDn |
 | Jump to start or end | Ctrl+Home / Ctrl+End |
 | Copy selection | Ctrl+C |

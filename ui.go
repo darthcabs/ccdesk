@@ -90,8 +90,12 @@ type UI struct {
 	renaming      *SessionInfo
 	renameEd      widget.Editor
 	testRowDone   bool
-	recallIdx     int    // which earlier message ↑ brought back (0 = none)
-	recallText    string // its text, to tell whether the box was edited since
+	recallIdx     int      // which earlier message ↑ brought back (0 = none)
+	recallText    string   // its text, to tell whether the box was edited since
+	atCur         []string // @-path completions for this frame
+	atIdx         int
+	atHidden      string // text+query for which Esc closed the @ popup
+	atBtns        []*widget.Clickable
 	accts         accountsScreen
 	pickerDraft   *acctDraft // accounts-screen card that opened the theme picker
 	accentBtns    []*widget.Clickable
@@ -1147,6 +1151,8 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 			}
 		}
 	}
+	u.atCur = u.atMatches(s)
+	u.atKeys(gtx, u.atCur)
 	matches := u.slashMatches(s)
 	if len(matches) > 0 {
 		u.slashIdx = min(u.slashIdx, len(matches)-1)
@@ -1337,6 +1343,7 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 				layout.Rigid(func(gtx C) D {
 					// slash popup, anchored to the top of the editor (drawn on top of everything)
 					u.layoutSlashPopup(gtx, u.slashMatches(s))
+					u.layoutAtPopup(gtx, u.atCur)
 					return D{}
 				}),
 				// controls
