@@ -17,6 +17,7 @@ func readCloser(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(
 
 func main() {
 	setupLogging()
+	go dumpOnSignal()
 	log.Printf("ccdesk starting (pid %d)", os.Getpid())
 	cfg := loadConfig()
 	a := &App{cfg: cfg, sessions: map[string]*Session{}}
@@ -42,6 +43,13 @@ func main() {
 		}
 		go watchTheme(a)
 		go watchdog(a, 5*time.Second)
+		if os.Getenv("CCDESK_TESTTICK") != "" { // test: redraw constantly, as while Claude works
+			go func() {
+				for range time.Tick(300 * time.Millisecond) {
+					a.invalidate()
+				}
+			}()
+		}
 		if os.Getenv("CCDESK_TESTFREEZE") != "" { // test: freeze the UI for 7 s
 			go func() {
 				time.Sleep(3 * time.Second)

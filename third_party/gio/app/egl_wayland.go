@@ -23,7 +23,8 @@ import (
 import "C"
 
 type wlContext struct {
-	win *window
+	swapIntervalSet bool // ccdesk patch: see Lock
+	win             *window
 	*egl.Context
 	eglWin *C.struct_wl_egl_window
 }
@@ -49,9 +50,10 @@ func init() {
 			return nil, err
 		}
 		// We're in charge of the frame callbacks, don't let eglSwapBuffers
-		// wait for callbacks that may never arrive.
-		ctx.EnableVSync(false)
-
+		// wait for callbacks that may never arrive. ccdesk patch: this is done
+		// in Lock, once the surface is current; eglSwapInterval applies to the
+		// current surface, so calling it here had no effect and swaps blocked
+		// forever on hidden workspaces (compositor "not responding" dialogs).
 		return &wlContext{Context: ctx, win: w, eglWin: eglWin}, nil
 	}
 }
@@ -77,7 +79,14 @@ func (c *wlContext) Refresh() error {
 }
 
 func (c *wlContext) Lock() error {
-	return c.Context.MakeCurrent()
+	if err := c.Context.MakeCurrent(); err != nil {
+		return err
+	}
+	if !c.swapIntervalSet {
+		c.Context.EnableVSync(false)
+		c.swapIntervalSet = true
+	}
+	return nil
 }
 
 func (c *wlContext) Unlock() {

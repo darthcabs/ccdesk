@@ -279,7 +279,7 @@ show_thinking      = true            # stream Claude's thinking summaries
 | `/login` doesn't open anything | No terminal is reachable through `xdg-terminal-exec`. Install it, or configure it for your terminal. |
 | Image paste or copy does nothing | `wl-clipboard` (`wl-paste` and `wl-copy`) is missing. |
 | The build fails with "version … does not match go tool version" | A version manager exported a `GOROOT` that doesn't match the `go` on your `PATH`. Run `make GO=/path/to/matching/go`, or unset `GOROOT`. |
-| ccdesk froze or crashed | ccdesk logs to `~/.cache/ccdesk/ccdesk.log`. If the window stops responding for 5 seconds, a watchdog writes where every part of the app was at that moment; please include it in bug reports. |
+| ccdesk froze or crashed | ccdesk logs to `~/.cache/ccdesk/ccdesk.log`. If the window stops responding for 5 seconds, a watchdog writes where every part of the app was at that moment, and `kill -USR1 $(pidof ccdesk)` writes the same on demand without closing it. Please include it in bug reports. |
 | Trackpad scrolling feels too slow or fast | Set `scroll_speed` in the config (e.g. `1.5`). |
 | Anything else | Each account's connector writes its log to `~/.cache/ccdesk/<account>.log`. |
 
@@ -325,7 +325,7 @@ make test     # unit tests: selection, rich copy, account detection, themes
 Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
 `CCDESK_OPEN=<title>` (open a session at startup), `CCDESK_NEW=<account>`,
 `CCDESK_ACCOUNTS=1`, `CCDESK_PICKER=<account>`, `CCDESK_TESTMENU=open|reply`,
-`CCDESK_TESTCOPY=1`, `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
+`CCDESK_TESTCOPY=1`, `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
 
 ## Limitations
 

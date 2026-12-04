@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -69,5 +70,18 @@ func watchdog(a *App, limit time.Duration) {
 			fmt.Fprintf(os.Stderr, "\n===== watchdog: app lock busy for %s; all goroutines (%s) =====\n%s\n===== end of dump =====\n",
 				time.Since(stuckSince).Round(time.Second), time.Now().Format(time.RFC3339), buf[:n])
 		}
+	}
+}
+
+// dumpOnSignal writes every goroutine's stack to the log on SIGUSR1, without
+// exiting: `kill -USR1 $(pidof ccdesk)` captures a freeze for a bug report.
+func dumpOnSignal() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGUSR1)
+	for range c {
+		buf := make([]byte, 4<<20)
+		n := runtime.Stack(buf, true)
+		fmt.Fprintf(os.Stderr, "\n===== SIGUSR1: all goroutines (%s) =====\n%s\n===== end of dump =====\n",
+			time.Now().Format(time.RFC3339), buf[:n])
 	}
 }
