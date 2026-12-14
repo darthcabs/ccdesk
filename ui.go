@@ -44,8 +44,9 @@ type UI struct {
 	filterIdx  int // -1 = all accounts
 	filterAll  widget.Clickable
 	refreshBtn widget.Clickable
-	// In a narrow window the sidebar collapses to a strip with this button;
-	// sideOpen shows the full list until a session is picked.
+	// In a narrow window the sidebar hides behind a menu button in the
+	// header; sideOpen shows the list until a session is picked.
+	narrow   bool
 	sideBtn  widget.Clickable
 	sideOpen bool
 
@@ -272,36 +273,42 @@ func (u *UI) Layout(gtx C) D {
 			return D{Size: sz}
 		}),
 		layout.Flexed(1, func(gtx C) D {
-			narrow := gtx.Constraints.Max.X < gtx.Dp(narrowWidth)
-			if !narrow {
+			u.narrow = gtx.Constraints.Max.X < gtx.Dp(narrowWidth)
+			if !u.narrow {
 				u.sideOpen = false
 			}
 			side := u.layoutSidebar
-			if narrow {
-				side = func(gtx C) D {
-					if !u.sideOpen {
-						return u.layoutSideStrip(gtx)
-					}
-					return layout.Flex{}.Layout(gtx, layout.Rigid(u.layoutSideStrip), layout.Rigid(u.layoutSidebar))
-				}
+			if u.narrow && !u.sideOpen {
+				side = func(gtx C) D { return D{} }
 			}
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(side),
 				layout.Flexed(1, func(gtx C) D {
-					if u.pickerAcct != nil {
-						return u.layoutPicker(gtx)
-					}
-					if u.accts.open {
-						return u.layoutAccounts(gtx)
-					}
 					s := app.active
 					if s == nil && app.draftAcct != nil {
 						s = u.draftFor(app.draftAcct)
 					}
-					if s == nil {
+					if u.pickerAcct == nil && !u.accts.open && s != nil {
+						return u.layoutSession(gtx, s) // its header has the menu button
+					}
+					screen := func(gtx C) D {
+						switch {
+						case u.pickerAcct != nil:
+							return u.layoutPicker(gtx)
+						case u.accts.open:
+							return u.layoutAccounts(gtx)
+						}
 						return u.layoutWelcome(gtx)
 					}
-					return u.layoutSession(gtx, s)
+					if !u.narrow {
+						return screen(gtx)
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx C) D {
+							return layout.Inset{Top: 10, Left: 12}.Layout(gtx, u.menuButton)
+						}),
+						layout.Flexed(1, screen),
+					)
 				}),
 			)
 		}),
@@ -328,32 +335,25 @@ func (u *UI) draftFor(a *Account) *Session {
 // narrowWidth is the window width (dp) below which the sidebar collapses.
 const narrowWidth = 900
 
-// layoutSideStrip is the collapsed sidebar: a thin strip with a menu button.
-func (u *UI) layoutSideStrip(gtx C) D {
+// menuButton is the hamburger that shows/hides the session list in a narrow window.
+func (u *UI) menuButton(gtx C) D {
 	if u.sideBtn.Clicked(gtx) {
 		u.sideOpen = !u.sideOpen
 	}
-	w := gtx.Dp(44)
-	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
-	fillRect(gtx, u.p.Side, gtx.Constraints.Max, 0)
-	return layout.N.Layout(gtx, func(gtx C) D {
-		return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
-			return u.sideBtn.Layout(gtx, func(gtx C) D {
-				pointer.CursorPointer.Add(gtx.Ops)
-				c := u.p.Dim
-				if u.sideBtn.Hovered() {
-					c = u.p.Fg
-				}
-				bw, bh, gap := gtx.Dp(20), gtx.Dp(2), gtx.Dp(5)
-				pad := gtx.Dp(6)
-				for i := 0; i < 3; i++ {
-					off := op.Offset(image.Pt(pad, pad+i*(bh+gap))).Push(gtx.Ops)
-					fillRect(gtx, c, image.Pt(bw, bh), 1)
-					off.Pop()
-				}
-				return D{Size: image.Pt(bw+2*pad, 3*bh+2*gap+2*pad)}
-			})
-		})
+	return u.sideBtn.Layout(gtx, func(gtx C) D {
+		pointer.CursorPointer.Add(gtx.Ops)
+		c := u.p.Dim
+		if u.sideBtn.Hovered() || u.sideOpen {
+			c = u.p.Fg
+		}
+		bw, bh, gap := gtx.Dp(20), gtx.Dp(2), gtx.Dp(5)
+		pad := gtx.Dp(4)
+		for i := 0; i < 3; i++ {
+			off := op.Offset(image.Pt(pad, pad+i*(bh+gap))).Push(gtx.Ops)
+			fillRect(gtx, c, image.Pt(bw, bh), 1)
+			off.Pop()
+		}
+		return D{Size: image.Pt(bw+2*pad, 3*bh+2*gap+2*pad)}
 	})
 }
 
@@ -690,11 +690,17 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 		}
 	}
 	return layout.Inset{Top: 10, Bottom: 10, Left: 18, Right: 14}.Layout(gtx, func(gtx C) D {
-		// narrow window: the title gets its own full-width line under the pill
+		// narrow header: the title gets its own full-width line under the pill
 		if gtx.Constraints.Max.X < gtx.Dp(700) {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D {
+							if !u.narrow {
+								return D{}
+							}
+							return layout.Inset{Right: 10}.Layout(gtx, u.menuButton)
+						}),
 						layout.Rigid(pill),
 						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 						layout.Rigid(func(gtx C) D {
@@ -707,6 +713,12 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			)
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				if !u.narrow {
+					return D{}
+				}
+				return layout.Inset{Right: 10}.Layout(gtx, u.menuButton)
+			}),
 			layout.Rigid(pill),
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, title(1)),
