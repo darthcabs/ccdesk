@@ -52,6 +52,8 @@ type UI struct {
 	scrim        widget.Clickable // dimmed area beside the overlaid list; closes it
 	sideBack     widget.Clickable // keeps clicks on the list's background off the conversation
 	testSideOpen bool
+	sideP        float32   // slide progress of the overlaid list: 0 hidden, 1 shown
+	sideT        time.Time // frame time sideP was last advanced
 
 	editor     widget.Editor
 	dirEd      widget.Editor
@@ -316,7 +318,7 @@ func (u *UI) Layout(gtx C) D {
 					)
 				}),
 			)
-			if u.narrow && u.sideOpen {
+			if u.stepSide(gtx) > 0 {
 				u.layoutSideOverlay(gtx)
 			}
 			return d
@@ -324,21 +326,57 @@ func (u *UI) Layout(gtx C) D {
 	)
 }
 
+// sideSlide is how long the narrow-window list takes to slide in or out.
+const sideSlide = 250 * time.Millisecond
+
+// stepSide moves the list's slide toward open or closed and returns the
+// progress; while it moves it asks for another frame.
+func (u *UI) stepSide(gtx C) float32 {
+	if !u.narrow {
+		u.sideP, u.sideT = 0, time.Time{}
+		return 0
+	}
+	var target float32
+	if u.sideOpen {
+		target = 1
+	}
+	if u.sideP != target {
+		// after an idle spell the last frame is long ago: start from one frame's step
+		dt := gtx.Now.Sub(u.sideT)
+		if u.sideT.IsZero() || dt > 33*time.Millisecond {
+			dt = 16 * time.Millisecond
+		}
+		step := float32(dt) / float32(sideSlide)
+		if u.sideP < target {
+			u.sideP = min(u.sideP+step, target)
+		} else {
+			u.sideP = max(u.sideP-step, target)
+		}
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	u.sideT = gtx.Now
+	return u.sideP
+}
+
 // layoutSideOverlay draws the session list over the conversation (narrow
-// window), with a dimmed area beside it that closes it when clicked.
+// window), sliding in from the left, with a dimmed area beside it that
+// closes it when clicked.
 func (u *UI) layoutSideOverlay(gtx C) {
 	if u.scrim.Clicked(gtx) {
 		u.sideOpen = false
-		return
 	}
+	t := 1 - u.sideP
+	e := 1 - t*t*t // ease out: fast start, gentle stop
 	gtx.Constraints.Min = gtx.Constraints.Max
 	u.scrim.Layout(gtx, func(gtx C) D {
-		fillRect(gtx, withAlpha(u.p.Bg, 0x90), gtx.Constraints.Max, 0)
+		fillRect(gtx, withAlpha(u.p.Bg, uint8(0x90*e)), gtx.Constraints.Max, 0)
 		return D{Size: gtx.Constraints.Max}
 	})
 	g := gtx
 	g.Constraints.Min = image.Point{}
+	off := op.Offset(image.Pt(-int(float32(gtx.Dp(330))*(1-e)), 0)).Push(gtx.Ops)
 	u.sideBack.Layout(g, func(gtx C) D { return u.layoutSidebar(gtx) })
+	off.Pop()
 }
 
 func (u *UI) draftFor(a *Account) *Session {

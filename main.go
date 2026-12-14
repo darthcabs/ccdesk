@@ -127,7 +127,7 @@ func watchTheme(a *App) {
 func run(w *app.Window, a *App, scale float32) error {
 	u := newUI(a)
 	u.testSideOpen = os.Getenv("CCDESK_SIDEOPEN") != "" // debug: open the list once the window is narrow
-	if v := os.Getenv("CCDESK_PICKER"); v != "" { // debug: start on an account's theme picker
+	if v := os.Getenv("CCDESK_PICKER"); v != "" {       // debug: start on an account's theme picker
 		for _, acct := range a.accounts {
 			if acct.Cfg.Name == v {
 				u.openPicker(acct)
