@@ -362,6 +362,14 @@ func (u *UI) stepSide(gtx C) float32 {
 // window), sliding in from the left, with a dimmed area beside it that
 // closes it when clicked.
 func (u *UI) layoutSideOverlay(gtx C) {
+	// stepSide already ran this frame: a close from here (dimmed area, or a
+	// pick in the list) must ask for the next frame or the slide waits for input
+	was := u.sideOpen
+	defer func() {
+		if u.sideOpen != was {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}()
 	if u.scrim.Clicked(gtx) {
 		u.sideOpen = false
 	}
