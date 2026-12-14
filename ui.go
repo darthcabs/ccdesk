@@ -657,40 +657,59 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 
 func (u *UI) layoutHeader(gtx C, s *Session) D {
 	a := s.Acct
+	pill := func(gtx C) D {
+		multi := len(u.app.accounts) > 1
+		if !multi && a.Plan == "" {
+			return D{}
+		}
+		return bgBox(gtx, u.p.Accent, 6, func(gtx C) D {
+			txt := strings.ToUpper(a.Cfg.Name)
+			if !multi {
+				txt = a.Plan
+			} else if a.Plan != "" {
+				txt += "  ·  " + a.Plan
+			}
+			return layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}.Layout(gtx,
+				u.label(txt, u.size*0.75, u.p.OnAcc, true).Layout)
+		})
+	}
+	title := func(lines int) layout.Widget {
+		return func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					l := u.label(s.Title, u.size*1.0, u.p.Bright, true)
+					l.MaxLines = lines
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx C) D {
+					l := u.label(shortenHome(s.CWD), u.size*0.72, u.p.Dim, false)
+					l.MaxLines = 1
+					return l.Layout(gtx)
+				}),
+			)
+		}
+	}
 	return layout.Inset{Top: 10, Bottom: 10, Left: 18, Right: 14}.Layout(gtx, func(gtx C) D {
+		// narrow window: the title gets its own full-width line under the pill
+		if gtx.Constraints.Max.X < gtx.Dp(700) {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(pill),
+						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+						layout.Rigid(func(gtx C) D {
+							return u.button(gtx, &a.themeBtn, "Theme", u.p.Bg, u.p.Dim, true)
+						}),
+					)
+				}),
+				layout.Rigid(layout.Spacer{Height: 8}.Layout),
+				layout.Rigid(title(2)),
+			)
+		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			// account pill (just the plan when there's only one account)
-			layout.Rigid(func(gtx C) D {
-				multi := len(u.app.accounts) > 1
-				if !multi && a.Plan == "" {
-					return D{}
-				}
-				return bgBox(gtx, u.p.Accent, 6, func(gtx C) D {
-					txt := strings.ToUpper(a.Cfg.Name)
-					if !multi {
-						txt = a.Plan
-					} else if a.Plan != "" {
-						txt += "  ·  " + a.Plan
-					}
-					return layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}.Layout(gtx,
-						u.label(txt, u.size*0.75, u.p.OnAcc, true).Layout)
-				})
-			}),
+			layout.Rigid(pill),
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
-			layout.Flexed(1, func(gtx C) D {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						l := u.label(s.Title, u.size*1.0, u.p.Bright, true)
-						l.MaxLines = 1
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						l := u.label(shortenHome(s.CWD), u.size*0.72, u.p.Dim, false)
-						l.MaxLines = 1
-						return l.Layout(gtx)
-					}),
-				)
-			}),
+			layout.Flexed(1, title(1)),
 			layout.Rigid(func(gtx C) D {
 				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, u.p.Dim, true)
 			}),
