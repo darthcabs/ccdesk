@@ -44,6 +44,10 @@ type UI struct {
 	filterIdx  int // -1 = all accounts
 	filterAll  widget.Clickable
 	refreshBtn widget.Clickable
+	// In a narrow window the sidebar collapses to a strip with this button;
+	// sideOpen shows the full list until a session is picked.
+	sideBtn  widget.Clickable
+	sideOpen bool
 
 	editor     widget.Editor
 	dirEd      widget.Editor
@@ -268,8 +272,21 @@ func (u *UI) Layout(gtx C) D {
 			return D{Size: sz}
 		}),
 		layout.Flexed(1, func(gtx C) D {
+			narrow := gtx.Constraints.Max.X < gtx.Dp(narrowWidth)
+			if !narrow {
+				u.sideOpen = false
+			}
+			side := u.layoutSidebar
+			if narrow {
+				side = func(gtx C) D {
+					if !u.sideOpen {
+						return u.layoutSideStrip(gtx)
+					}
+					return layout.Flex{}.Layout(gtx, layout.Rigid(u.layoutSideStrip), layout.Rigid(u.layoutSidebar))
+				}
+			}
 			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(u.layoutSidebar),
+				layout.Rigid(side),
 				layout.Flexed(1, func(gtx C) D {
 					if u.pickerAcct != nil {
 						return u.layoutPicker(gtx)
@@ -308,6 +325,38 @@ func (u *UI) draftFor(a *Account) *Session {
 // ---------------------------------------------------------------------------
 // Sidebar
 
+// narrowWidth is the window width (dp) below which the sidebar collapses.
+const narrowWidth = 900
+
+// layoutSideStrip is the collapsed sidebar: a thin strip with a menu button.
+func (u *UI) layoutSideStrip(gtx C) D {
+	if u.sideBtn.Clicked(gtx) {
+		u.sideOpen = !u.sideOpen
+	}
+	w := gtx.Dp(44)
+	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
+	fillRect(gtx, u.p.Side, gtx.Constraints.Max, 0)
+	return layout.N.Layout(gtx, func(gtx C) D {
+		return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
+			return u.sideBtn.Layout(gtx, func(gtx C) D {
+				pointer.CursorPointer.Add(gtx.Ops)
+				c := u.p.Dim
+				if u.sideBtn.Hovered() {
+					c = u.p.Fg
+				}
+				bw, bh, gap := gtx.Dp(20), gtx.Dp(2), gtx.Dp(5)
+				pad := gtx.Dp(6)
+				for i := 0; i < 3; i++ {
+					off := op.Offset(image.Pt(pad, pad+i*(bh+gap))).Push(gtx.Ops)
+					fillRect(gtx, c, image.Pt(bw, bh), 1)
+					off.Pop()
+				}
+				return D{Size: image.Pt(bw+2*pad, 3*bh+2*gap+2*pad)}
+			})
+		})
+	})
+}
+
 func (u *UI) layoutSidebar(gtx C) D {
 	app := u.app
 	w := gtx.Dp(330)
@@ -321,6 +370,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 		}
 	}
 	if u.accts.gear.Clicked(gtx) {
+		u.sideOpen = false
 		u.pickerAcct = nil
 		if u.accts.open {
 			u.accts.open = false
@@ -333,6 +383,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 	}
 	for _, a := range app.accounts {
 		if a.newBtn.Clicked(gtx) {
+			u.sideOpen = false
 			app.active = nil
 			app.draftAcct = a
 			u.pickerAcct = nil
@@ -360,6 +411,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 	}
 	for _, r := range rows {
 		if r.click.Clicked(gtx) {
+			u.sideOpen = false
 			u.pickerAcct = nil
 			u.accts.open = false
 			app.openSession(r)
@@ -1346,34 +1398,46 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 					u.layoutAtPopup(gtx, u.atCur)
 					return D{}
 				}),
-				// controls
+				// controls: option menus wrap onto more lines in a narrow window,
+				// and the Send/Stop button always keeps its room on the right
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx C) D {
-								if len(s.Config) > 0 {
-									return u.layoutConfigMenus(gtx, s)
+						max := gtx.Constraints.Max.X
+						bg := gtx
+						bg.Constraints.Min = image.Point{}
+						m := op.Record(gtx.Ops)
+						var bd D
+						if s.Busy && u.editor.Len() == 0 && len(u.pending) == 0 {
+							bd = u.button(bg, &u.stopBtn, "Stop", u.p.Red, onColor(u.p.Red), false)
+						} else {
+							bd = u.button(bg, &u.sendBtn, "Send", u.p.Accent, u.p.OnAcc, false)
+						}
+						send := m.Stop()
+
+						mg := gtx
+						mg.Constraints.Min = image.Point{}
+						mg.Constraints.Max.X = max - bd.Size.X - gtx.Dp(8)
+						var md D
+						if len(s.Config) > 0 {
+							md = u.layoutConfigMenus(mg, s)
+						} else if len(s.Modes) > 0 {
+							name := s.ModeID
+							for _, mo := range s.Modes {
+								if mo.ID == s.ModeID {
+									name = mo.Name
 								}
-								if len(s.Modes) == 0 {
-									return D{}
-								}
-								name := s.ModeID
-								for _, m := range s.Modes {
-									if m.ID == s.ModeID {
-										name = m.Name
-									}
-								}
-								return u.button(gtx, &u.modeBtn, "Mode: "+name, u.p.Bg, u.p.Dim, true)
-							}),
-							layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-							layout.Rigid(func(gtx C) D {
-								// one button: Stop while Claude works and nothing is typed, else Send
-								if s.Busy && u.editor.Len() == 0 && len(u.pending) == 0 {
-									return u.button(gtx, &u.stopBtn, "Stop", u.p.Red, onColor(u.p.Red), false)
-								}
-								return u.button(gtx, &u.sendBtn, "Send", u.p.Accent, u.p.OnAcc, false)
-							}),
-						)
+							}
+							md = u.button(mg, &u.modeBtn, "Mode: "+name, u.p.Bg, u.p.Dim, true)
+						}
+
+						h := md.Size.Y
+						if bd.Size.Y > h {
+							h = bd.Size.Y
+						}
+						off := op.Offset(image.Pt(max-bd.Size.X, 0)).Push(gtx.Ops)
+						send.Add(gtx.Ops)
+						off.Pop()
+						return D{Size: image.Pt(max, h)}
 					})
 				}),
 			)
@@ -1712,17 +1776,43 @@ func (u *UI) layoutSlashPopup(gtx C, matches []Command) {
 // Config dropdowns (model, mode, ...)
 
 func (u *UI) layoutConfigMenus(gtx C, s *Session) D {
-	var kids []layout.FlexChild
+	var kids []layout.Widget
 	for i := range s.Config {
 		o := &s.Config[i]
 		if o.Type != "select" || len(o.Options) == 0 || u.optionHidden(o) {
 			continue
 		}
-		kids = append(kids, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D { return u.dropdown(gtx, s, o) })
-		}))
+		kids = append(kids, func(gtx C) D { return u.dropdown(gtx, s, o) })
 	}
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+	return wrapRow(gtx, gtx.Dp(8), gtx.Dp(6), kids)
+}
+
+// wrapRow lays out widgets left to right, starting a new line when the next
+// one doesn't fit in the available width.
+func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget) D {
+	max := gtx.Constraints.Max.X
+	x, y, lineH, w := 0, 0, 0, 0
+	for _, k := range kids {
+		g := gtx
+		g.Constraints.Min = image.Point{}
+		m := op.Record(gtx.Ops)
+		d := k(g)
+		call := m.Stop()
+		if x > 0 && x+d.Size.X > max {
+			x, y, lineH = 0, y+lineH+vgap, 0
+		}
+		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		off.Pop()
+		x += d.Size.X + hgap
+		if x-hgap > w {
+			w = x - hgap
+		}
+		if d.Size.Y > lineH {
+			lineH = d.Size.Y
+		}
+	}
+	return D{Size: image.Pt(w, y+lineH)}
 }
 
 func (u *UI) optionHidden(o *ConfigOption) bool {

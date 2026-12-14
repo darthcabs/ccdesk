@@ -42,6 +42,7 @@ func main() {
 			go a.startAccount(acct)
 		}
 		go watchTheme(a)
+		go watchLogins(a)
 		go watchdog(a, 5*time.Second)
 		if os.Getenv("CCDESK_TESTTICK") != "" { // test: redraw constantly, as while Claude works
 			go func() {

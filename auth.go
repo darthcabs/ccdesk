@@ -172,3 +172,34 @@ func (app *App) reconnect(a *Account, note string) {
 	app.mu.Unlock()
 	app.invalidate()
 }
+
+// signedIn reports whether the connector last said the account is logged in.
+func signedIn(a *Account) bool { return a.Plan != "" && a.Plan != "Not logged in" }
+
+// watchLogins reconnects an account whose credentials file changes while it
+// isn't signed in: a login finished in a terminal whose ccdesk has since quit,
+// or one done with the claude CLI itself. The connector only checks auth when it
+// starts, so without this ccdesk would keep showing "not signed in". Signed-in
+// accounts are left alone: Claude rewrites the file whenever it refreshes its token.
+func watchLogins(app *App) {
+	seen := map[*Account]time.Time{}
+	for range time.Tick(2 * time.Second) {
+		var due []*Account
+		app.mu.Lock()
+		for _, a := range app.accounts {
+			var mt time.Time
+			if st, err := os.Stat(filepath.Join(a.Cfg.claudeDir(), ".credentials.json")); err == nil {
+				mt = st.ModTime()
+			}
+			prev, known := seen[a]
+			seen[a] = mt
+			if known && !mt.IsZero() && !mt.Equal(prev) && !a.loggingIn && a.Status != "starting" && !signedIn(a) {
+				due = append(due, a)
+			}
+		}
+		app.mu.Unlock()
+		for _, a := range due {
+			app.reconnect(a, "Signed in to the "+a.Cfg.Name+" account.")
+		}
+	}
+}

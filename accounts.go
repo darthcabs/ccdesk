@@ -378,7 +378,7 @@ func (u *UI) acctStatus(d *acctDraft) string {
 		return "connecting…"
 	case a.Status != "":
 		return a.Status
-	case a.Plan != "":
+	case signedIn(a):
 		return "signed in · " + a.Plan
 	}
 	return "not signed in"
