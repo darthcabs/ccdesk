@@ -46,9 +46,12 @@ type UI struct {
 	refreshBtn widget.Clickable
 	// In a narrow window the sidebar hides behind a menu button in the
 	// header; sideOpen shows the list until a session is picked.
-	narrow   bool
-	sideBtn  widget.Clickable
-	sideOpen bool
+	narrow       bool
+	sideBtn      widget.Clickable
+	sideOpen     bool
+	scrim        widget.Clickable // dimmed area beside the overlaid list; closes it
+	sideBack     widget.Clickable // keeps clicks on the list's background off the conversation
+	testSideOpen bool
 
 	editor     widget.Editor
 	dirEd      widget.Editor
@@ -276,12 +279,14 @@ func (u *UI) Layout(gtx C) D {
 			u.narrow = gtx.Constraints.Max.X < gtx.Dp(narrowWidth)
 			if !u.narrow {
 				u.sideOpen = false
+			} else if u.testSideOpen {
+				u.testSideOpen, u.sideOpen = false, true
 			}
 			side := u.layoutSidebar
-			if u.narrow && !u.sideOpen {
-				side = func(gtx C) D { return D{} }
+			if u.narrow {
+				side = func(gtx C) D { return D{} } // floats over the conversation instead
 			}
-			return layout.Flex{}.Layout(gtx,
+			d := layout.Flex{}.Layout(gtx,
 				layout.Rigid(side),
 				layout.Flexed(1, func(gtx C) D {
 					s := app.active
@@ -311,8 +316,29 @@ func (u *UI) Layout(gtx C) D {
 					)
 				}),
 			)
+			if u.narrow && u.sideOpen {
+				u.layoutSideOverlay(gtx)
+			}
+			return d
 		}),
 	)
+}
+
+// layoutSideOverlay draws the session list over the conversation (narrow
+// window), with a dimmed area beside it that closes it when clicked.
+func (u *UI) layoutSideOverlay(gtx C) {
+	if u.scrim.Clicked(gtx) {
+		u.sideOpen = false
+		return
+	}
+	gtx.Constraints.Min = gtx.Constraints.Max
+	u.scrim.Layout(gtx, func(gtx C) D {
+		fillRect(gtx, withAlpha(u.p.Bg, 0x90), gtx.Constraints.Max, 0)
+		return D{Size: gtx.Constraints.Max}
+	})
+	g := gtx
+	g.Constraints.Min = image.Point{}
+	u.sideBack.Layout(g, func(gtx C) D { return u.layoutSidebar(gtx) })
 }
 
 func (u *UI) draftFor(a *Account) *Session {
