@@ -6,7 +6,6 @@ package main
 import (
 	"image/color"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -38,8 +37,8 @@ var darkCache struct {
 	dark bool
 }
 
-// systemDark reports the desktop's light/dark preference (freedesktop/GNOME
-// color-scheme setting), cached for a couple of seconds.
+// systemDark reports the desktop's light/dark preference (see queryDark),
+// cached for a couple of seconds.
 func systemDark() bool {
 	darkCache.Lock()
 	defer darkCache.Unlock()
@@ -47,12 +46,7 @@ func systemDark() bool {
 		return darkCache.dark
 	}
 	darkCache.at = time.Now()
-	out, err := exec.Command("gsettings", "get", "org.gnome.desktop.interface", "color-scheme").Output()
-	if err == nil {
-		darkCache.dark = strings.Contains(string(out), "dark")
-	} else {
-		darkCache.dark = strings.Contains(strings.ToLower(os.Getenv("GTK_THEME")), "dark")
-	}
+	darkCache.dark = queryDark()
 	return darkCache.dark
 }
 
@@ -61,7 +55,17 @@ func hex(s string) color.NRGBA {
 	return c
 }
 
+// builtinPalette is the built-in light or dark theme, in the desktop's accent
+// color when it has one (Windows), else the first preset.
 func builtinPalette(dark bool) Palette {
+	p := baseBuiltinPalette(dark)
+	if acc, ok := systemAccent(dark); ok {
+		p = withAccent(p, acc)
+	}
+	return p
+}
+
+func baseBuiltinPalette(dark bool) Palette {
 	if dark {
 		return Palette{
 			Name: "dark", Dark: true,

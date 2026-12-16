@@ -153,7 +153,7 @@ func LoadPalette(name string) Palette {
 	}
 	// Errors, failures, Stop and Remove must read as red; some themes use their
 	// "red" slot for other hues (hackerman's is green), so use a real red.
-	p.Red = builtinPalette(p.Dark).Red
+	p.Red = baseBuiltinPalette(p.Dark).Red
 	return p
 }
 

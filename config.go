@@ -41,13 +41,7 @@ type Config struct {
 	Accounts     []AccountConfig `toml:"account"`
 }
 
-func configPath() string {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		dir = filepath.Join(home(), ".config")
-	}
-	return filepath.Join(dir, "ccdesk", "config.toml")
-}
+func configPath() string { return filepath.Join(configDir(), "config.toml") }
 
 func home() string {
 	h, _ := os.UserHomeDir()
@@ -58,7 +52,7 @@ func expandHome(p string) string {
 	if p == "~" {
 		return home()
 	}
-	if strings.HasPrefix(p, "~/") {
+	if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "~"+string(filepath.Separator)) {
 		return filepath.Join(home(), p[2:])
 	}
 	return p
@@ -69,7 +63,7 @@ func shortenHome(p string) string {
 	if p == h {
 		return "~"
 	}
-	if strings.HasPrefix(p, h+"/") {
+	if strings.HasPrefix(p, h+string(filepath.Separator)) {
 		return "~" + p[len(h):]
 	}
 	return p
@@ -77,11 +71,11 @@ func shortenHome(p string) string {
 
 func defaultConfig() Config {
 	return Config{
-		Font:          "Ubuntu",
-		MonoFont:      "Ubuntu Mono",
+		Font:          defaultFont,
+		MonoFont:      defaultMonoFont,
 		FontSize:      18,
 		ScrollSpeed:   1,
-		Connector:     "~/.local/lib/claude-agent-acp/current/claude-agent-acp",
+		Connector:     defaultConnector,
 		HiddenOptions: []string{"Fast mode", "Agent"},
 		Accounts:      detectAccounts(),
 	}

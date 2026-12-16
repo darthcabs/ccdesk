@@ -10,7 +10,6 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/op"
-	"gioui.org/unit"
 )
 
 func readCloser(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(s)) }
@@ -36,7 +35,8 @@ func main() {
 
 	go func() {
 		w := new(app.Window)
-		w.Option(app.Title("ccdesk"), app.Size(unit.Dp(1400), unit.Dp(950)))
+		ww, wh := initialWindowSize()
+		w.Option(app.Title("ccdesk"), app.Size(ww, wh))
 		a.invalidate = w.Invalidate
 		for _, acct := range a.accounts {
 			go a.startAccount(acct)
@@ -75,6 +75,7 @@ func main() {
 				acct.client.Close()
 			}
 		}
+		platformExit()
 		os.Exit(0)
 	}()
 	app.Main()
@@ -90,6 +91,7 @@ func watchTheme(a *App) {
 		last = st.ModTime()
 	}
 	lastDark := systemDark()
+	lastAccent, _ := systemAccent(lastDark)
 	for range time.Tick(2 * time.Second) {
 		omarchyChanged := false
 		if st, err := os.Stat(p); err == nil && st.ModTime().After(last) {
@@ -109,13 +111,19 @@ func watchTheme(a *App) {
 				lastDark, darkChanged = d, true
 			}
 		}
-		if !omarchyChanged && !darkChanged {
+		// The Windows accent color tints every built-in theme without its own accent.
+		accentChanged := false
+		if acc, _ := systemAccent(systemDark()); acc != lastAccent {
+			lastAccent, accentChanged = acc, true
+		}
+		if !omarchyChanged && !darkChanged && !accentChanged {
 			continue
 		}
 		a.mu.Lock()
 		for _, acct := range a.accounts {
 			t := acct.Cfg.Theme
-			if (omarchyChanged && (t == "current" || t == "")) || (darkChanged && t == "auto") {
+			if (omarchyChanged && (t == "current" || t == "")) || (darkChanged && t == "auto") ||
+				(accentChanged && isBuiltinTheme(t) && acct.Cfg.Accent == "") {
 				acct.Pal = paletteFor(*acct.Cfg)
 			}
 		}
@@ -156,6 +164,9 @@ func run(w *app.Window, a *App, scale float32) error {
 		a.invalidate()
 	}
 	app.ExternalDropHook = func(mime string, data []byte) {
+		if mime, data = normalizeDrop(mime, data); len(data) == 0 {
+			return
+		}
 		a.mu.Lock()
 		u.handleDrop(mime, data)
 		a.mu.Unlock()
@@ -179,8 +190,12 @@ func run(w *app.Window, a *App, scale float32) error {
 			gtx.Metric.PxPerSp *= scale
 			a.mu.Lock()
 			u.Layout(gtx)
+			pal := u.p
 			a.mu.Unlock()
 			e.Frame(gtx.Ops)
+			platformFrame(pal)
+		default:
+			platformEvent(e)
 		}
 	}
 }

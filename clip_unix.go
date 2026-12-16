@@ -1,3 +1,5 @@
+//go:build !windows
+
 package main
 
 // Image clipboard via wl-clipboard (Gio's own clipboard is text-only).
@@ -11,6 +13,9 @@ import (
 	"strings"
 	"time"
 )
+
+// desktopNotify shows a desktop notification.
+func desktopNotify(title, body string) { runQuiet("notify-send", "-a", "ccdesk", title, body) }
 
 func runQuiet(name string, args ...string) {
 	cmd := exec.Command(name, args...)
@@ -86,6 +91,10 @@ func clipboardImage() (mime string, data []byte, ok bool) {
 	}
 	return "", nil, false
 }
+
+// clipboardFiles lists files copied in a file manager that aren't images
+// (Windows only: here the editor's own text paste brings their paths).
+func clipboardFiles() []string { return nil }
 
 func copyImage(mime string, data []byte) error {
 	cmd := exec.Command("wl-copy", "--type", mime)

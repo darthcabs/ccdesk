@@ -47,6 +47,8 @@ type ACPClient struct {
 	pending map[int64]chan rpcMsg
 	closed  chan struct{}
 	exitErr error
+	// killTree ends the connector and its children (Windows; nil elsewhere).
+	killTree func()
 
 	// OnNotify is called (on the reader goroutine) for every notification.
 	OnNotify func(method string, params json.RawMessage)
@@ -57,6 +59,7 @@ type ACPClient struct {
 func StartACP(bin string, env []string, logPath string) (*ACPClient, error) {
 	cmd := exec.Command(bin)
 	cmd.Env = env
+	noConsole(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -73,7 +76,7 @@ func StartACP(bin string, env []string, logPath string) (*ACPClient, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &ACPClient{cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMsg{}, closed: make(chan struct{})}
+	c := &ACPClient{cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMsg{}, closed: make(chan struct{}), killTree: adoptChild(cmd)}
 	go c.readLoop(stdout)
 	return c, nil
 }
@@ -184,6 +187,9 @@ func (c *ACPClient) Notify(method string, params any) error {
 
 func (c *ACPClient) Close() {
 	c.stdin.Close()
+	if c.killTree != nil {
+		c.killTree()
+	}
 	if c.cmd.Process != nil {
 		c.cmd.Process.Kill()
 	}

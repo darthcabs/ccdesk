@@ -1,0 +1,72 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+// batchArg quotes one argument for a cmd.exe batch file.
+func batchArg(s string) string {
+	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `%`, `%%`), `"`, `""`) + `"`
+}
+
+// batchEcho escapes text for an echo line in a batch file.
+func batchEcho(s string) string {
+	r := strings.NewReplacer(`%`, `%%`, `^`, `^^`, `&`, `^&`, `|`, `^|`, `<`, `^<`, `>`, `^>`)
+	return r.Replace(s)
+}
+
+// openLoginTerminal runs the login command in Windows Terminal (or a plain
+// console window when it isn't installed). The command goes in a temporary
+// batch file, which pins the account's CLAUDE_CONFIG_DIR itself: Windows
+// Terminal may hand the new window to an already-running instance that doesn't
+// inherit our environment. The batch file creates marker when the command ends.
+func openLoginTerminal(a *Account, command string, args []string, marker string) error {
+	var b strings.Builder
+	line := func(s string) { b.WriteString(s + "\r\n") }
+	line("@echo off")
+	line("chcp 65001 >nul")
+	line("title ccdesk login: " + batchEcho(a.Cfg.Name))
+	if a.Cfg.ConfigDir != "" {
+		line(`set "CLAUDE_CONFIG_DIR=` + strings.ReplaceAll(expandHome(a.Cfg.ConfigDir), `%`, `%%`) + `"`)
+	} else {
+		line("set CLAUDE_CONFIG_DIR=")
+	}
+	line("echo ccdesk: logging in to the " + batchEcho(a.Cfg.Name) + " account")
+	line("echo.")
+	cmd := batchArg(command)
+	for _, arg := range args {
+		cmd += " " + batchArg(arg)
+	}
+	line(cmd)
+	line("set st=%errorlevel%")
+	line("echo.")
+	line(`if "%st%"=="0" (echo Done. You can close this window ^(any key^).) else (echo Login failed ^(exit %st%^). Press any key to close.)`)
+	line("type nul > " + batchArg(marker))
+	line("pause >nul")
+	line(`(goto) 2>nul & del "%~f0"`) // remove this batch file
+
+	script := marker + ".cmd"
+	if err := os.WriteFile(script, []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	var term *exec.Cmd
+	if wt, err := exec.LookPath("wt.exe"); err == nil {
+		term = exec.Command(wt, "-w", "new", "--title", "ccdesk login", "cmd.exe", "/c", script)
+	} else {
+		term = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), "/c", script)
+		term.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+	}
+	term.Env = a.env
+	if err := term.Start(); err != nil {
+		os.Remove(script)
+		return err
+	}
+	go term.Wait()
+	return nil
+}

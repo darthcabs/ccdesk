@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -73,7 +74,9 @@ var skipDirs = map[string]bool{"node_modules": true, "__pycache__": true, "targe
 func buildIndex(root string) []string {
 	var files []string
 	// In a git repo, follow .gitignore: tracked files plus untracked, non-ignored ones.
-	if out, err := exec.Command("git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z").Output(); err == nil && len(out) > 0 {
+	git := exec.Command("git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z")
+	noConsole(git)
+	if out, err := git.Output(); err == nil && len(out) > 0 {
 		for _, f := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
 			if f != "" && len(files) < maxIndexed {
 				files = append(files, f)
@@ -86,7 +89,7 @@ func buildIndex(root string) []string {
 			}
 			name := d.Name()
 			if d.IsDir() {
-				if strings.HasPrefix(name, ".") || skipDirs[name] || strings.Count(p[len(root):], "/") > 12 {
+				if strings.HasPrefix(name, ".") || skipDirs[name] || strings.Count(filepath.ToSlash(p[len(root):]), "/") > 12 {
 					return filepath.SkipDir
 				}
 				return nil
@@ -95,7 +98,7 @@ func buildIndex(root string) []string {
 				return filepath.SkipAll
 			}
 			if rel, err := filepath.Rel(root, p); err == nil {
-				files = append(files, rel)
+				files = append(files, filepath.ToSlash(rel))
 			}
 			return nil
 		})
@@ -103,7 +106,7 @@ func buildIndex(root string) []string {
 	// folders, so they can be completed too
 	dirs := map[string]bool{}
 	for _, f := range files {
-		for d := filepath.Dir(f); d != "." && d != "/" && !dirs[d]; d = filepath.Dir(d) {
+		for d := path.Dir(f); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
 			dirs[d] = true
 		}
 	}
@@ -176,7 +179,7 @@ func (u *UI) atMatches(s *Session) []string {
 	if !ok || text+"\x00"+q == u.atHidden {
 		return nil
 	}
-	if strings.HasPrefix(q, "/") || strings.HasPrefix(q, "~/") {
+	if isBrowsePath(q) {
 		return browseDir(q)
 	}
 	root := s.CWD
@@ -220,9 +223,18 @@ func (u *UI) atMatches(s *Session) []string {
 	return out
 }
 
-// browseDir completes an absolute or ~/ path from the filesystem.
+// isDirPath reports whether a completion is a folder (ends in a separator).
+func isDirPath(p string) bool { return p != "" && strings.ContainsRune(pathSeps, rune(p[len(p)-1])) }
+
+// browseDir completes an absolute or ~/ path from the filesystem. Folders get
+// the separator the user typed last ("/" on Linux; "\" or "/" on Windows).
 func browseDir(q string) []string {
-	dirPart, prefix := q[:strings.LastIndex(q, "/")+1], q[strings.LastIndex(q, "/")+1:]
+	cut := strings.LastIndexAny(q, pathSeps) + 1
+	dirPart, prefix := q[:cut], q[cut:]
+	sep := "/"
+	if cut > 0 {
+		sep = q[cut-1 : cut]
+	}
 	ents, err := os.ReadDir(expandHome(dirPart))
 	if err != nil {
 		return nil
@@ -234,7 +246,7 @@ func browseDir(q string) []string {
 			continue
 		}
 		if e.IsDir() {
-			n += "/"
+			n += sep
 		}
 		out = append(out, dirPart+n)
 		if len(out) == atShown {
@@ -256,7 +268,7 @@ func (u *UI) completeAt(path string) {
 	if strings.ContainsAny(path, " \t") {
 		ins = `@"` + path + `"`
 	}
-	if !strings.HasSuffix(path, "/") {
+	if !isDirPath(path) {
 		ins += " "
 	}
 	u.editor.SetCaret(at, end)
@@ -331,9 +343,9 @@ func (u *UI) layoutAtPopup(gtx C, matches []string) {
 					return u.hoverRow(gtx, u.atBtns[i], i == u.atIdx, func(gtx C) D {
 						pointer.CursorPointer.Add(gtx.Ops)
 						return layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
-							dir, base := filepath.Split(strings.TrimSuffix(p, "/"))
-							if strings.HasSuffix(p, "/") {
-								base += "/"
+							dir, base := filepath.Split(strings.TrimRight(p, pathSeps))
+							if isDirPath(p) {
+								base += p[len(p)-1:]
 							}
 							return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 								layout.Rigid(func(gtx C) D {

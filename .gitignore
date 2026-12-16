@@ -1,1 +1,4 @@
 ccdesk
+build/
+dist/
+rsrc_windows_amd64.syso

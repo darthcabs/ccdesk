@@ -586,7 +586,7 @@ func (app *App) notifyUser(title, body string) {
 	if app.focused {
 		return
 	}
-	go runQuiet("notify-send", "-a", "ccdesk", title, body)
+	go desktopNotify(title, body)
 }
 
 func (app *App) setToast(s string) {
@@ -620,10 +620,10 @@ func (app *App) startAccount(a *Account) {
 	if app.cfg.thinkingOn() && os.Getenv("CLAUDE_CODE_THINKING_DISPLAY") == "" {
 		env = append(env, "CLAUDE_CODE_THINKING_DISPLAY=summarized")
 	}
-	logDir := filepath.Join(home(), ".cache", "ccdesk")
+	logDir := cacheDir()
 	os.MkdirAll(logDir, 0o755)
 	a.env = env
-	c, err := StartACP(expandHome(app.cfg.Connector), env, filepath.Join(logDir, strings.ToLower(a.Cfg.Name)+".log"))
+	c, err := StartACP(connectorPath(app.cfg.Connector), env, filepath.Join(logDir, strings.ToLower(a.Cfg.Name)+".log"))
 	if err != nil {
 		app.mu.Lock()
 		a.Status = "connector failed: " + err.Error()

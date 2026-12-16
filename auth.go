@@ -8,7 +8,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -25,8 +24,6 @@ type AuthMethod struct {
 		} `json:"terminal-auth"`
 	} `json:"_meta"`
 }
-
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // handleLocalCommand runs commands ccdesk implements itself. Returns true if text was one.
 // Called with the app lock held.
@@ -74,30 +71,15 @@ func (app *App) login(a *Account, methodID string, note func(text string, isErr 
 		note("The connector didn't offer a login method ("+methodID+").", true)
 		return
 	}
-	// Pin the account explicitly: a terminal may be an already-running instance
-	// that doesn't inherit our environment.
-	envPart := "env -u CLAUDE_CONFIG_DIR"
-	if a.Cfg.ConfigDir != "" {
-		envPart = "env CLAUDE_CONFIG_DIR=" + shQuote(expandHome(a.Cfg.ConfigDir))
-	}
 	args := m.Meta.TerminalAuth.Args
 	if os.Getenv("CCDESK_DEBUG_LOGIN") != "" { // test: harmless command instead of a real login
 		args = []string{"--cli", "auth", "status"}
 	}
-	cmd := envPart + " " + shQuote(m.Meta.TerminalAuth.Command)
-	for _, arg := range args {
-		cmd += " " + shQuote(arg)
-	}
 	marker := filepath.Join(os.TempDir(), fmt.Sprintf("ccdesk-login-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	script := fmt.Sprintf(`printf '\033[1mccdesk: logging in to the %s account\033[0m\n\n'; %s; st=$?; echo; if [ $st -eq 0 ]; then echo "Done. You can close this window (Enter)."; else echo "Login failed (exit $st). Press Enter to close."; fi; touch %s; read _`,
-		a.Cfg.Name, cmd, shQuote(marker))
-	term := exec.Command("xdg-terminal-exec", "sh", "-c", script)
-	term.Env = a.env
-	if err := term.Start(); err != nil {
+	if err := openLoginTerminal(a, m.Meta.TerminalAuth.Command, args, marker); err != nil {
 		note("Could not open a terminal for login: "+err.Error(), true)
 		return
 	}
-	go term.Wait()
 	a.loggingIn = true
 	note("Opened a terminal to log in to the "+a.Cfg.Name+" account. Finish there; ccdesk reconnects when it's done.", false)
 	go func() {

@@ -122,8 +122,8 @@ func newUI(app *App) *UI {
 	u.shaper = text.NewShaper()
 	u.th = material.NewTheme()
 	u.th.Shaper = u.shaper
-	u.sans = font.Typeface(app.cfg.Font)
-	u.mono = font.Typeface(app.cfg.MonoFont)
+	u.sans = font.Typeface(app.cfg.Font + symbolFallback)
+	u.mono = font.Typeface(app.cfg.MonoFont + symbolFallback)
 	u.th.Face = u.sans
 	u.size = app.cfg.FontSize
 	u.sideList.Axis = layout.Vertical
@@ -1283,6 +1283,8 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 		if e, ok := ev.(key.Event); ok && e.State == key.Press {
 			if mime, data, ok := clipboardImage(); ok {
 				u.pending = append(u.pending, &Attachment{Mime: mime, Data: data})
+			} else if files := clipboardFiles(); len(files) > 0 {
+				u.insertText(mentionPaths(files))
 			} else {
 				gtx.Execute(clipboard.ReadCmd{Tag: &u.editor})
 			}
@@ -2027,21 +2029,45 @@ func (u *UI) handleDrop(mime string, data []byte) {
 			texts = append(texts, line)
 			continue
 		}
-		p := pu.Path
+		p := fileURLPath(pu)
 		if m, ok := imageExts[strings.ToLower(filepath.Ext(p))]; ok {
 			if b, err := os.ReadFile(p); err == nil {
 				u.pending = append(u.pending, &Attachment{Mime: m, Data: b})
 				continue
 			}
 		}
-		if strings.ContainsAny(p, " \t\"'") {
-			p = "\"" + p + "\""
-		}
-		texts = append(texts, p)
+		texts = append(texts, mentionPath(p))
 	}
 	if len(texts) > 0 {
 		u.insertText(strings.Join(texts, " "))
 	}
+}
+
+// quotePath quotes a path that contains spaces or quotes, for the message box.
+func quotePath(p string) string {
+	if strings.ContainsAny(p, " \t\"'") {
+		return "\"" + p + "\""
+	}
+	return p
+}
+
+// mentionPath turns a dropped or pasted path into message text: a file becomes
+// an @-mention (@"C:\a b.txt"), which Claude Code expands into the file's
+// contents when the prompt is sent, as in the terminal; a folder stays a plain path.
+func mentionPath(p string) string {
+	if st, err := os.Stat(p); err == nil && st.IsDir() {
+		return quotePath(p)
+	}
+	return "@" + quotePath(p)
+}
+
+// mentionPaths joins dropped or pasted paths for the message box (see mentionPath).
+func mentionPaths(ps []string) string {
+	q := make([]string, len(ps))
+	for i, p := range ps {
+		q[i] = mentionPath(p)
+	}
+	return strings.Join(q, " ")
 }
 
 func (u *UI) insertText(t string) {
