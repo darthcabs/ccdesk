@@ -116,6 +116,7 @@ func newWindow(win *callbacks, options []Option) {
 		}
 		winMap.Store(w.hwnd, w)
 		defer winMap.Delete(w.hwnd)
+		registerDropTarget(w.hwnd) // ccdesk patch: external drag-and-drop
 		w.Configure(options)
 		w.ProcessEvent(Win32ViewEvent{HWND: uintptr(w.hwnd)})
 		windows.SetForegroundWindow(w.hwnd)
@@ -940,6 +941,10 @@ func (w *window) Configure(options []Option) {
 }
 
 func (w *window) WriteClipboard(mime string, s []byte) {
+	if mime == RichClipboardMime { // ccdesk patch: HTML + plain text
+		w.writeRichClipboard(s)
+		return
+	}
 	w.writeClipboard(string(s))
 }
 

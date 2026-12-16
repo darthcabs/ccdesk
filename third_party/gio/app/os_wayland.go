@@ -303,10 +303,6 @@ func newWLWindow(callbacks *callbacks, options []Option) error {
 	return nil
 }
 
-// RichClipboardMime is a pseudo mime type: the data is HTML + "\x00" + plain text,
-// and both are offered on the clipboard (ccdesk patch).
-const RichClipboardMime = "application/x-ccdesk-rich"
-
 func (d *wlDisplay) writeClipboard(mime string, content []byte) error {
 	var html []byte
 	if mime == RichClipboardMime {
@@ -794,17 +790,6 @@ func gio_onDataDeviceOffer(data unsafe.Pointer, dataDev *C.struct_wl_data_device
 	C.wl_data_offer_add_listener(id, &C.gio_data_offer_listener, unsafe.Pointer(id))
 	s.offers[id] = nil
 }
-
-// TouchpadScrollScale multiplies smooth (trackpad) scrolling (ccdesk patch).
-var TouchpadScrollScale float32 = 1
-
-// ExternalDragHook is called when an external drag with acceptable data enters
-// (true) or leaves/finishes (false) a window. ccdesk patch.
-var ExternalDragHook func(active bool)
-
-// ExternalDropHook receives data dropped from another application. It is called
-// from a background goroutine. ccdesk patch.
-var ExternalDropHook func(mimeType string, data []byte)
 
 var dndMimeTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif", "text/uri-list", "text/plain;charset=utf-8", "text/plain"}
 
