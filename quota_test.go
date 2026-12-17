@@ -64,3 +64,40 @@ func TestFetchQuotaLockedDoesNotLock(t *testing.T) {
 		t.Fatal("fetchQuotaLocked blocked while the app lock was held")
 	}
 }
+
+// Enterprise seats have no 5-hour or weekly limit, only a monthly spend limit
+// under extra usage (as reported for a Claude Enterprise account).
+func TestQuotaEnterpriseSpendLimit(t *testing.T) {
+	const enterprise = `{"pools": [{"poolId": "extra_usage", "label": "Extra usage", "state": "available", "meters": [{"meterId": "monthly_cap", "label": "Monthly spend limit", "usedPercent": 24.8, "used": 49.55, "limit": 200, "unit": "USD"}]}]}`
+	var p struct{ Pools []QuotaPool }
+	if err := json.Unmarshal([]byte(enterprise), &p); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := ringMeter(p.Pools)
+	if !ok || m.MeterID != "monthly_cap" {
+		t.Fatalf("ring meter = %+v, %v", m, ok)
+	}
+	if got := quotaTitle(p.Pools); got != "Extra usage" {
+		t.Errorf("title = %q", got)
+	}
+	lines := quotaLines(p.Pools, time.Now())
+	if len(lines) != 1 || lines[0] != "Monthly spend limit: $49.55 of $200 (25%)" {
+		t.Errorf("lines = %q", lines)
+	}
+}
+
+// With both, the ring follows the plan's limits and the popup lists both.
+func TestQuotaPlanBeforeSpend(t *testing.T) {
+	pct := func(v float64) *float64 { return &v }
+	pools := []QuotaPool{
+		{PoolID: "extra_usage", Label: "Extra usage", Meters: []QuotaMeter{{MeterID: "monthly_cap", Label: "Monthly spend limit", UsedPercent: pct(90), Used: pct(18), Limit: pct(20), Unit: "EUR"}}},
+		{PoolID: "plan", Label: "Plan usage", Meters: []QuotaMeter{{MeterID: "five_hour", Label: "5-hour limit", UsedPercent: pct(30)}}},
+	}
+	if m, _ := ringMeter(pools); m.MeterID != "five_hour" {
+		t.Errorf("ring follows %s, want the plan limit", m.MeterID)
+	}
+	lines := quotaLines(pools, time.Now())
+	if len(lines) != 2 || lines[0] != "5-hour limit: 30% used" || lines[1] != "Monthly spend limit: 18 EUR of 20 EUR (90%)" {
+		t.Errorf("lines = %q", lines)
+	}
+}

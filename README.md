@@ -99,8 +99,8 @@ permissions and history, exactly as they are in the terminal.
 - **Find in the conversation** with Ctrl+F: matches in your messages and Claude's replies,
   "3 of 12", Enter to step through them.
 - **Plan usage at a glance:** a small ring beside the Send button fills up as you use your
-  5-hour and weekly limits (yellow from 80%, red when a limit is reached). Hover it for each
-  limit's percentage and reset time.
+  5-hour and weekly limits, or on Enterprise your monthly spend limit (yellow from 80%, red when
+  a limit is reached). Hover it for each limit's percentage, amount and reset time.
 
 ### Accounts and looks
 - **Several Claude accounts at once**, such as a personal Pro plan and a company Enterprise seat,

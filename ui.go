@@ -2368,7 +2368,7 @@ func (u *UI) quotaPopup(gtx C, a *Account, ringW int) {
 	pm := op.Record(gtx.Ops)
 	pd := u.popupBox(gtx, func(gtx C) D {
 		return layout.Inset{Top: 2, Bottom: 2, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-			kids := []layout.FlexChild{layout.Rigid(u.label("Plan usage", u.size*0.8, u.p.Bright, true).Layout)}
+			kids := []layout.FlexChild{layout.Rigid(u.label(quotaTitle(a.Quota), u.size*0.8, u.p.Bright, true).Layout)}
 			for _, l := range lines {
 				kids = append(kids, layout.Rigid(layout.Spacer{Height: 4}.Layout), layout.Rigid(u.label(l, u.size*0.75, u.p.Fg, false).Layout))
 			}

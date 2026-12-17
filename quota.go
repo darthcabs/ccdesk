@@ -4,7 +4,9 @@ package main
 // The connector reports it through ACP's quota API: ccdesk asks for it once
 // connected ("quota/status") and the connector pushes changes after each turn
 // ("quota/status_update"). Each pool ("Plan usage", "Extra usage") holds
-// meters with a percentage, a reset time and a status.
+// meters with a percentage, a reset time and a status. Pro and Max plans have
+// the 5-hour and weekly limits; Enterprise seats have only a monthly spend
+// limit under "Extra usage" (an amount in a currency, no reset time).
 
 import (
 	"encoding/json"
@@ -26,7 +28,7 @@ func quotaDebug(a *Account, format string, args ...any) {
 // meterSummary describes pools for the debug log: "five_hour=41.8 seven_day=3".
 func meterSummary(pools []QuotaPool) string {
 	var parts []string
-	for _, m := range planMeters(pools) {
+	for _, m := range meteredLimits(pools) {
 		parts = append(parts, fmt.Sprintf("%s=%.1f", m.MeterID, *m.UsedPercent))
 	}
 	return fmt.Sprintf("%d pools [%s]", len(pools), strings.Join(parts, " "))
@@ -44,8 +46,13 @@ type QuotaMeter struct {
 	MeterID     string   `json:"meterId"`
 	Label       string   `json:"label"` // "5-hour limit", "Weekly limit", ...
 	UsedPercent *float64 `json:"usedPercent"`
+	Used        *float64 `json:"used"`     // spend meters: amount used...
+	Limit       *float64 `json:"limit"`    // ...of this limit...
+	Unit        string   `json:"unit"`     // ...in this currency ("USD")
 	ResetsAt    string   `json:"resetsAt"` // RFC 3339
 	Status      string   `json:"status"`   // ok, warning, exceeded
+	pool        string   // label of the pool it belongs to
+	poolID      string   // "plan", "extra_usage"
 }
 
 // quotaWarnAt is the share at which the ring turns yellow even before the
@@ -112,20 +119,45 @@ func (app *App) onQuotaUpdate(a *Account, params json.RawMessage) {
 	app.invalidate()
 }
 
-// planMeters are the plan pool's meters that have a percentage.
-func planMeters(pools []QuotaPool) []QuotaMeter {
-	var out []QuotaMeter
+// meteredLimits lists the meters that have a percentage, the plan pool's
+// first (5-hour, weekly), then the others (a monthly spend limit).
+func meteredLimits(pools []QuotaPool) []QuotaMeter {
+	var plan, other []QuotaMeter
 	for _, p := range pools {
-		if p.PoolID != "plan" {
-			continue
+		label := p.Label
+		if label == "" {
+			label = "Usage"
 		}
 		for _, m := range p.Meters {
-			if m.UsedPercent != nil {
-				out = append(out, m)
+			if m.UsedPercent == nil {
+				continue
+			}
+			m.pool, m.poolID = label, p.PoolID
+			if p.PoolID == "plan" {
+				plan = append(plan, m)
+			} else {
+				other = append(other, m)
 			}
 		}
 	}
-	return out
+	return append(plan, other...)
+}
+
+// ringMeters are the meters the ring chooses from: the plan's limits when
+// there are any (on Pro and Max, spending past them is optional), otherwise
+// whatever is metered (on Enterprise, the monthly spend limit).
+func ringMeters(pools []QuotaPool) []QuotaMeter {
+	all := meteredLimits(pools)
+	var plan []QuotaMeter
+	for _, m := range all {
+		if m.poolID == "plan" {
+			plan = append(plan, m)
+		}
+	}
+	if len(plan) > 0 {
+		return plan
+	}
+	return all
 }
 
 // ringMeter is the meter the ring shows: the fullest one, which is the one
@@ -133,7 +165,7 @@ func planMeters(pools []QuotaPool) []QuotaMeter {
 func ringMeter(pools []QuotaPool) (QuotaMeter, bool) {
 	var best QuotaMeter
 	found := false
-	for _, m := range planMeters(pools) {
+	for _, m := range ringMeters(pools) {
 		if !found || *m.UsedPercent > *best.UsedPercent || m.Status == "exceeded" && best.Status != "exceeded" {
 			best, found = m, true
 		}
@@ -152,8 +184,19 @@ func (m QuotaMeter) level() int {
 	return 0
 }
 
+// money formats an amount: "$49.55", "$200", "12.30 EUR".
+func money(v float64, unit string) string {
+	s := fmt.Sprintf("%.2f", v)
+	s = strings.TrimSuffix(s, ".00")
+	if unit == "USD" {
+		return "$" + s
+	}
+	return strings.TrimSpace(s + " " + unit)
+}
+
 // meterLine describes a meter for the popup:
-// "5-hour limit: 63% used · resets at 21:10 (in 2 h 13 min)".
+// "5-hour limit: 63% used · resets at 21:10 (in 2 h 13 min)",
+// "Monthly spend limit: $49.55 of $200 (25%)".
 func meterLine(m QuotaMeter, now time.Time) string {
 	label := m.Label
 	if label == "" {
@@ -162,7 +205,13 @@ func meterLine(m QuotaMeter, now time.Time) string {
 	}
 	var b strings.Builder
 	b.WriteString(label)
-	if m.UsedPercent != nil {
+	switch {
+	case m.Used != nil && m.Limit != nil:
+		fmt.Fprintf(&b, ": %s of %s", money(*m.Used, m.Unit), money(*m.Limit, m.Unit))
+		if m.UsedPercent != nil {
+			fmt.Fprintf(&b, " (%d%%)", int(math.Round(*m.UsedPercent)))
+		}
+	case m.UsedPercent != nil:
 		fmt.Fprintf(&b, ": %d%% used", int(math.Round(*m.UsedPercent)))
 	}
 	if at, err := time.Parse(time.RFC3339, m.ResetsAt); err == nil {
@@ -176,15 +225,23 @@ func meterLine(m QuotaMeter, now time.Time) string {
 	return b.String()
 }
 
-// quotaLines are the popup's lines: every plan meter, then extra usage when
-// the connector says something about it.
+// quotaTitle is the popup's title: the label of the pool the ring shows.
+func quotaTitle(pools []QuotaPool) string {
+	if m, ok := ringMeter(pools); ok {
+		return m.pool
+	}
+	return "Usage"
+}
+
+// quotaLines are the popup's lines: every metered limit (plan limits first),
+// then what the connector says about extra usage when it has no meter.
 func quotaLines(pools []QuotaPool, now time.Time) []string {
 	var lines []string
-	for _, m := range planMeters(pools) {
+	for _, m := range meteredLimits(pools) {
 		lines = append(lines, meterLine(m, now))
 	}
 	for _, p := range pools {
-		if p.PoolID != "extra_usage" {
+		if p.PoolID != "extra_usage" || len(p.Meters) > 0 {
 			continue
 		}
 		switch {
