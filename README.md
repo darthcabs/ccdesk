@@ -4,7 +4,7 @@
 
 # ccdesk
 
-**A fast, native desktop app for Claude Code on Linux.**
+**A fast, native desktop app for Claude Code on Linux and Windows.**
 
 No Electron, no browser engine: a single ~9 MB Go binary that talks to Claude Code
 and gives it a proper window, with every conversation one click away, your work and personal
@@ -13,6 +13,7 @@ accounts side by side, and Claude's thinking streaming in as it happens.
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Go 1.24+](https://img.shields.io/badge/go-1.24%2B-00ADD8.svg)
 ![Platform: Linux · Wayland](https://img.shields.io/badge/platform-Linux%20%C2%B7%20Wayland-555.svg)
+![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-555.svg)
 
 </div>
 
@@ -75,22 +76,29 @@ permissions and history, exactly as they are in the terminal.
 
 ### Writing
 - **Paste images** with Ctrl+V (screenshots or image files copied in a file manager), or **drag
-  and drop** images and files onto the window. Click any image in a conversation to copy it.
+  and drop** images and files onto the window, including images dragged out of a browser. Other
+  files become `@` mentions, which Claude Code reads in with your message. Click any image in a
+  conversation to copy it.
 - **Prompt suggestions.** After a turn, Claude's predicted next prompt appears greyed out in the
   message box; press → or Tab to take it.
 - **Slash-command autocomplete** for every command and skill the session offers.
 - **`@` file mentions** with autocomplete: fuzzy search across the project (respecting `.gitignore`), or browse
-  any folder with `@~/` and `@/`.
+  any folder with `@~/` and `@/` (on Windows also `@C:\` and `@\`).
 - **Session controls** under the message box: permission mode, model and effort.
 
 ### Accounts and looks
 - **Several Claude accounts at once**, such as a personal Pro plan and a company Enterprise seat,
   each with its own login, history and look. With a single account, all of the account UI
   disappears.
-- **Themes:** Auto (follows your desktop's light/dark setting), Light, Dark, and any accent color.
+- **Themes:** Auto (follows your desktop's light/dark setting, and on Windows its accent color),
+  Light, Dark, and any accent color.
   On [Omarchy](https://omarchy.org) every installed Omarchy theme is available too, and
   "current" follows the system theme live.
 - **`/login` and `/logout`** work from inside the app.
+
+### At home on Windows 11
+- Dark or light title bar matching the theme, Mica, rounded corners, the system accent color,
+  Windows notifications, and `/login` in Windows Terminal.
 
 ### Lightweight
 - One ~9 MB binary. On the author's machine the app uses about 100 MB of memory, plus about
@@ -126,10 +134,11 @@ MCP, hooks, models) happens in Claude Code. ccdesk is the window.
 
 | | |
 |---|---|
-| **OS** | Linux with a **Wayland** compositor (developed on Hyprland; GNOME and KDE should work). Windows and macOS support is planned for future versions. |
+| **OS** | Linux with a **Wayland** compositor (developed on Hyprland; GNOME and KDE should work), or **Windows 10/11** x64 (tested on Windows 11). macOS support is planned. |
 | **Claude** | A Claude account that works with Claude Code (Pro, Max, Team, Enterprise, or Console) |
-| **To build** | Go 1.24 or newer, a C compiler, and the Wayland, X11, EGL and Vulkan development headers that Gio needs (below) |
-| **At runtime** | `wl-clipboard` for image copy and paste · a terminal reachable through `xdg-terminal-exec` for `/login` · optional: `notify-send` (libnotify) for notifications, `gsettings` for the Auto theme |
+| **To build** | Go 1.24 or newer, a C compiler, and the Wayland, X11, EGL and Vulkan development headers that Gio needs (below). The Windows build is cross-compiled from Linux (see [Windows](#windows)). |
+| **At runtime (Windows)** | Nothing to install besides the connector. Windows Terminal is used for `/login` when present. |
+| **At runtime (Linux)** | `wl-clipboard` for image copy and paste · a terminal reachable through `xdg-terminal-exec` for `/login` · optional: `notify-send` (libnotify) for notifications, `gsettings` for the Auto theme |
 
 Build dependencies by distribution:
 
@@ -151,6 +160,8 @@ sudo dnf install golang gcc pkgconf wayland-devel libX11-devel libxkbcommon-x11-
 
 ## Installation
 
+### Linux
+
 ```sh
 git clone https://github.com/darthcabs/ccdesk.git
 cd ccdesk
@@ -165,15 +176,42 @@ Then start **ccdesk** from your app launcher, or run `ccdesk`.
   `~/.local/lib/claude-agent-acp/<version>` and links `current` to it. Running it again is safe.
 - `make install` respects `PREFIX` (default `~/.local`). `make uninstall` removes the binary,
   launcher entry and icon, and never touches your configuration or Claude data.
-- `make help` lists the other targets (`run`, `test`, `clean`).
+- `make help` lists the other targets (`run`, `test`, `clean`, `windows`).
+
+### Windows
+
+1. Download `ccdesk-<version>-windows-x64.zip` from the
+   [latest release](https://github.com/darthcabs/ccdesk/releases/latest) and extract it to a
+   folder of your own, for example `C:\ccdesk`.
+2. Download the official connector,
+   [`claude-agent-acp-windows-x64.zip` v0.118.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.118.1/claude-agent-acp-windows-x64.zip),
+   and check it in PowerShell:
+
+   ```powershell
+   (Get-FileHash claude-agent-acp-windows-x64.zip).Hash
+   # 85C91056FC299783B94DBB2BF73589B8F13B5ED77320BAEFCF75F867EA39222B
+   ```
+
+   Extract it into the same folder, so `claude-agent-acp.exe` and `claude.exe` sit next to
+   `ccdesk.exe`.
+3. Start `ccdesk.exe`, and pin it to Start or the taskbar if you like.
+
+ccdesk.exe isn't code-signed, so Windows SmartScreen may warn on first start: choose **More info**
+→ **Run anyway**. To use a connector elsewhere, set `connector` in the config to its full path.
+
+**Building it yourself:** `make windows` cross-compiles `dist/windows/ccdesk.exe` on Linux, with
+its icon, version information and manifest. Gio needs no C compiler for Windows; the resources
+need `x86_64-w64-mingw32-windres` (mingw-w64 binutils), `rsvg-convert` and ImageMagick.
 
 ## Getting started
 
-1. **First launch.** ccdesk finds your Claude Code folder (`~/.claude`) and lists its sessions. If
+1. **First launch.** ccdesk finds your Claude Code folder (`~/.claude`, on Windows
+   `%USERPROFILE%\.claude`) and lists its sessions. If
    you also keep other accounts in folders named `~/.claude-<name>` (for example
    `~/.claude-work`), each becomes an account automatically.
-2. **Not signed in yet?** Type `/login`. A terminal opens with Claude Code's sign-in, which
-   continues in your browser. When it finishes, ccdesk reconnects on its own.
+2. **Not signed in yet?** Type `/login`. A terminal opens with Claude Code's sign-in (Windows
+   Terminal on Windows), which continues in your browser. When it finishes, ccdesk reconnects on
+   its own.
 3. **Start a session** with **+ New session**, choose the project folder, and type.
 4. **Resume** any earlier conversation from the sidebar, whether it started in ccdesk or in a
    terminal.
@@ -233,8 +271,10 @@ sidebar carries its account's color, and the sidebar can be filtered by account.
 The **Theme** button in the header, or on an account's card, opens the appearance picker:
 
 - **Mode**: *Auto* follows your desktop's light/dark preference (`org.gnome.desktop.interface
-  color-scheme`, which GNOME, KDE and most current desktops set) and switches live. *Light* and
-  *Dark* are fixed.
+  color-scheme`, which GNOME, KDE and most current desktops set; on Windows, Settings >
+  Personalization > Colors) and switches live. *Light* and *Dark* are fixed. On Windows the
+  built-in themes also take the Windows accent color, in the shade Windows' own apps use for the
+  mode, unless you pick one.
 - **Accent color**: eight presets, the theme's own accent, or any `#rrggbb`.
 - **Omarchy themes**, when Omarchy is installed: every installed theme, or *current* to follow the
   system theme as it changes.
@@ -243,8 +283,10 @@ Font and sizes are set in the config file.
 
 ## Configuration reference
 
-The configuration lives in `~/.config/ccdesk/config.toml` (or under `$XDG_CONFIG_HOME`). ccdesk
-writes it on first run and keeps it up to date when you change accounts or themes in the app.
+The configuration lives in `~/.config/ccdesk/config.toml` (or under `$XDG_CONFIG_HOME`), and on
+Windows in `%APPDATA%\ccdesk\config.toml`. ccdesk writes it on first run and keeps it up to date
+when you change accounts or themes in the app. On Windows the defaults are Segoe UI and Cascadia
+Mono, and `connector = "claude-agent-acp.exe"`, which means the one next to `ccdesk.exe`.
 
 ```toml
 font               = "Ubuntu"        # interface and message font (falls back if not installed)
@@ -282,9 +324,11 @@ show_thinking      = true            # stream Claude's thinking summaries
 | `/login` doesn't open anything | No terminal is reachable through `xdg-terminal-exec`. Install it, or configure it for your terminal. |
 | Image paste or copy does nothing | `wl-clipboard` (`wl-paste` and `wl-copy`) is missing. |
 | The build fails with "version … does not match go tool version" | A version manager exported a `GOROOT` that doesn't match the `go` on your `PATH`. Run `make GO=/path/to/matching/go`, or unset `GOROOT`. |
-| ccdesk froze or crashed | ccdesk logs to `~/.cache/ccdesk/ccdesk.log`. If the window stops responding for 5 seconds, a watchdog writes where every part of the app was at that moment, and `kill -USR1 $(pidof ccdesk)` writes the same on demand without closing it. Please include it in bug reports. |
+| Windows: "connector failed … executable file not found" | `claude-agent-acp.exe` isn't next to `ccdesk.exe`. Extract the connector zip into the same folder (see [Windows](#windows)). |
+| Windows: SmartScreen blocks ccdesk.exe | It isn't code-signed: **More info** → **Run anyway**. |
+| ccdesk froze or crashed | ccdesk logs to `~/.cache/ccdesk/ccdesk.log` (Windows: `%LOCALAPPDATA%\ccdesk\ccdesk.log`). If the window stops responding for 5 seconds, a watchdog writes where every part of the app was at that moment, and `kill -USR1 $(pidof ccdesk)` writes the same on demand without closing it (on Windows, create an empty file named `dump` next to the log: `type nul > %LOCALAPPDATA%\ccdesk\dump`). Please include it in bug reports. |
 | Trackpad scrolling feels too slow or fast | Set `scroll_speed` in the config (e.g. `1.5`). |
-| Anything else | Each account's connector writes its log to `~/.cache/ccdesk/<account>.log`. |
+| Anything else | Each account's connector writes its log to `~/.cache/ccdesk/<account>.log` (Windows: `%LOCALAPPDATA%\ccdesk\<account>.log`). |
 
 ## Under the hood
 
@@ -302,16 +346,25 @@ A few things that took some digging, for anyone curious or maintaining a similar
   right account, then restarts that connector.
 - **Selectable rich text.** Gio has no widget for formatted, selectable text, so ccdesk wraps and
   shapes Markdown spans itself (`richsel.go`) to know where every character is.
-- **Patched Gio.** `third_party/gio` is Gio v0.10.3 with Wayland additions: accepting
-  drag-and-drop from other apps, offering `text/html` alongside plain text on the clipboard, and
-  `cursor-shape-v1`, so the compositor draws cursors from your system theme. Each patch is
-  contained in `app/os_wayland.go` plus generated protocol code.
+- **Patched Gio.** `third_party/gio` is Gio v0.10.3 with additions:
+  - Wayland: accepting drag-and-drop from other apps, offering `text/html` alongside plain text
+    on the clipboard, and `cursor-shape-v1`, so the compositor draws cursors from your system
+    theme (`app/os_wayland.go` plus generated protocol code).
+  - Windows: an OLE drop target (files, PNG, bitmaps, images dragged from browsers as virtual
+    files, text) and "HTML Format" on the clipboard (`app/ccdesk_windows.go`, hooked into
+    `app/os_windows.go`). The hooks both platforms share are declared in `app/ccdesk_hooks.go`.
+- **Windows notifications without app registration.** A WinRT toast needs an installed app
+  identity, which a plain EXE doesn't have. ccdesk shows a notification-area balloon instead,
+  which Windows 10 and 11 present as a regular toast (and which respects Do Not Disturb).
+- **No orphaned Claude processes on Windows.** Each connector runs in its own job object, so
+  closing it, or ccdesk, also ends the `claude.exe` and MCP servers it started.
 
 ## Development
 
 ```sh
 make run      # build and start from the source tree
-make test     # unit tests: selection, rich copy, account detection, themes
+make test     # unit tests: selection, rich copy, account detection, themes, @ completion, limits
+make windows  # cross-compile dist/windows/ccdesk.exe
 ```
 
 | File | Responsibility |
@@ -322,7 +375,10 @@ make test     # unit tests: selection, rich copy, account detection, themes
 | `richsel.go`, `markdown.go`, `richhtml.go` | Markdown parsing, selectable rich text, HTML copy |
 | `accounts.go`, `auth.go` | Accounts screen, `/login` and `/logout` |
 | `palette.go`, `omtheme.go` | built-in themes, accents, Omarchy themes |
-| `ctxmenu.go`, `clip.go` | right-click menu, image clipboard |
+| `ctxmenu.go`, `clip_*.go` | right-click menu, image clipboard |
+| `limits.go` | readable usage-limit messages |
+| `*_unix.go`, `*_windows.go` | platform code: paths, logging, login terminal, clipboard, window, notifications |
+| `winres/` | Windows icon, version information and manifest (`make windows`) |
 | `third_party/gio` | patched Gio (see above) |
 
 Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
@@ -332,11 +388,12 @@ Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
 
 ## Limitations
 
-- **Linux and Wayland only, for now.** Image clipboard, drag and drop, rich copy and themed
-  cursors rely on Wayland, and X11 is untested. **Windows and macOS support is planned for future
-  versions:** the interface, accounts and connector protocol are already portable, and the
-  platform-specific pieces (clipboard, drag and drop, notifications, login terminal, connector
-  install) are what's left to port.
+- **Linux needs Wayland.** Image clipboard, drag and drop, rich copy and themed cursors rely on
+  it, and X11 is untested.
+- **Windows:** x64 only, tested on Windows 11; Windows 10 should work but is untested. The
+  connector is installed by hand (see [Windows](#windows)). Mica shows in the title bar only,
+  since the window's content is drawn opaque.
+- **macOS support is planned.**
 - **No editor.** File edits appear as diffs inside tool calls; there's no file tree or diff review
   screen.
 - **Claude asking you multiple-choice questions** (the `AskUserQuestion` tool) isn't supported yet.
