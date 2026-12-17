@@ -22,6 +22,9 @@ const (
 // symbolFallback is appended to the configured fonts (Windows only; the Linux fonts in use cover the symbols).
 const symbolFallback = ""
 
+// exeSuffix is the platform's executable file extension.
+const exeSuffix = ""
+
 // cacheDir holds ccdesk's logs (~/.cache/ccdesk).
 func cacheDir() string { return filepath.Join(home(), ".cache", "ccdesk") }
 

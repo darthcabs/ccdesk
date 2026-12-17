@@ -4,12 +4,12 @@
 #   $PREFIX/claude-agent-acp/<version>   with a "current" symlink.
 set -eu
 
-VERSION="v0.107.0"
+VERSION="v0.118.1"
 PREFIX="${PREFIX:-$HOME/.local/lib}"
 
 case "$(uname -m)" in
-  x86_64|amd64)  ASSET="linux-x64";   SHA256="768f0c910587b8c2a8c3a96aedd5a8876128277f6d633bbcd52092b229e056a9" ;;
-  aarch64|arm64) ASSET="linux-arm64"; SHA256="b63b7e5164a0585bdc4837943238170f156daed0d3a9effb093f7d93da206d7d" ;;
+  x86_64|amd64)  ASSET="linux-x64";   SHA256="803c87cf98d0b4e2b2ac14bf7d29b8c95618df77f6be6bf6b6d1170ec6b568d3" ;;
+  aarch64|arm64) ASSET="linux-arm64"; SHA256="fe94ba58d0057920098b038c367af9ccf8bdc129cdaaf4f158876b22a54907bb" ;;
   *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 

@@ -1,6 +1,7 @@
 package main
 
-// Right-click menu on sidebar sessions: Rename (inline) and Remove from list.
+// Right-click menu on sidebar sessions: Rename (inline), Open in Claude Code
+// CLI (cli.go) and Remove from list.
 
 import (
 	"image"
@@ -15,8 +16,8 @@ import (
 )
 
 type rowMenu struct {
-	rename, remove widget.Clickable
-	catcher        int
+	rename, cli, remove widget.Clickable
+	catcher             int
 }
 
 func (u *UI) rowMenuEvents(gtx C, r *SessionInfo) {
@@ -46,6 +47,11 @@ func (u *UI) layoutRowMenu(gtx C, r *SessionInfo) {
 	if u.rowMenuW.rename.Clicked(gtx) {
 		u.rowMenu = nil
 		u.startRename(gtx, r)
+		return
+	}
+	if u.rowMenuW.cli.Clicked(gtx) {
+		u.rowMenu = nil
+		u.app.openInCLI(r)
 		return
 	}
 	if u.rowMenuW.remove.Clicked(gtx) {
@@ -86,6 +92,7 @@ func (u *UI) layoutRowMenu(gtx C, r *SessionInfo) {
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			item(&u.rowMenuW.rename, "Rename"),
+			item(&u.rowMenuW.cli, "Open in Claude Code CLI"),
 			item(&u.rowMenuW.remove, "Remove from list"),
 		)
 	})

@@ -49,12 +49,17 @@ type Account struct {
 
 	Sessions []*SessionInfo
 	Plan     string         // e.g. "Claude Pro", from the connector's auth status
+	Quota    []QuotaPool    // plan usage (5-hour and weekly limits), see quota.go
 	Commands []Command      // last known slash commands (for drafts)
 	LastCfg  []ConfigOption // last known config options (for drafts)
 
 	newBtn   widget.Clickable
 	themeBtn widget.Clickable
 	filter   widget.Clickable
+
+	quotaAt       time.Time // when Quota last changed
+	quotaFetching bool
+	quotaBtn      widget.Clickable // the usage ring (hover shows details)
 }
 
 // ---------------------------------------------------------------------------
@@ -670,6 +675,7 @@ func (app *App) startAccount(a *Account) {
 	app.mu.Unlock()
 	app.invalidate()
 	if err == nil {
+		app.fetchQuota(a, 0)
 		app.refreshSessions(a)
 	}
 }
@@ -744,6 +750,10 @@ func (app *App) findSession(a *Account, id string) *Session {
 }
 
 func (app *App) onNotify(a *Account, method string, params json.RawMessage) {
+	if method == "quota/status_update" {
+		app.onQuotaUpdate(a, params)
+		return
+	}
 	if method == "_auth/status_update" {
 		var p struct {
 			AuthStatus struct {
@@ -853,6 +863,9 @@ func (app *App) openSession(info *SessionInfo) {
 			ConfigOptions []ConfigOption `json:"configOptions"`
 		}
 		err := a.client.Call("session/load", map[string]any{"sessionId": info.ID, "cwd": info.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
+		if err == nil {
+			app.fetchQuota(a, 30*time.Second) // usage can only be read once a session runs
+		}
 		app.mu.Lock()
 		s.Loading = false
 		if err != nil {
@@ -920,6 +933,9 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 				ConfigOptions []ConfigOption `json:"configOptions"`
 			}
 			err := a.client.Call("session/new", map[string]any{"cwd": s.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
+			if err == nil {
+				app.fetchQuota(a, 30*time.Second)
+			}
 			app.mu.Lock()
 			if err != nil {
 				s.Busy = false
@@ -984,6 +1000,9 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 		title := s.Title
 		app.mu.Unlock()
 		app.notifyUser(a.Cfg.Name+": Claude finished", title)
+		// Each turn uses some of the limits, and only now is the session's Claude
+		// process free to answer the usage lookup (it can't while it works).
+		app.fetchQuota(a, 0)
 		app.invalidate()
 		app.refreshSessions(a)
 		// pick up the generated title for new sessions

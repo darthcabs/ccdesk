@@ -142,6 +142,11 @@ func run(w *app.Window, a *App, scale float32) error {
 			}
 		}
 	}
+	if q := os.Getenv("CCDESK_TESTFIND"); q != "" { // debug: start with the find bar open on q
+		u.find.open = true
+		u.find.editor.SingleLine = true
+		u.find.editor.SetText(q)
+	}
 	if v := os.Getenv("CCDESK_ACCOUNTS"); v != "" { // debug: start on the Accounts screen
 		u.openAccounts()
 		if v == "add" || v == "addsave" {

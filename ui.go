@@ -75,6 +75,7 @@ type UI struct {
 
 	welcomeList widget.List
 	selOwner    *msgText
+	find        findState // Ctrl+F (find.go)
 
 	// slash-command popup
 	slashIdx    int
@@ -718,6 +719,7 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 	}
 	// before the composer: Flex lays out the (rigid) editor first, and it would eat PgUp/PgDn
 	u.scrollKeys(gtx, s)
+	u.findKeys(gtx, s)
 	if s != u.lastActive {
 		u.lastActive = s
 		gtx.Execute(key.FocusCmd{Tag: &u.editor})
@@ -898,6 +900,7 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 		extra = 1
 		u.liveItem = s.last()
 	}
+	u.scrollToMatch(gtx, s)
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx C) D {
 			l := material.List(u.th, &s.list)
@@ -921,6 +924,7 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 				})
 			})
 		}),
+		layout.Expanded(u.layoutFindBar),
 	)
 }
 
@@ -1520,9 +1524,18 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 						}
 						send := m.Stop()
 
+						// the plan-usage ring, just left of Send/Stop
+						m = op.Record(gtx.Ops)
+						rd := u.quotaRing(bg, s.Acct)
+						ring := m.Stop()
+						ringW := 0
+						if rd.Size.X > 0 {
+							ringW = rd.Size.X + gtx.Dp(12)
+						}
+
 						mg := gtx
 						mg.Constraints.Min = image.Point{}
-						mg.Constraints.Max.X = max - bd.Size.X - gtx.Dp(8)
+						mg.Constraints.Max.X = max - bd.Size.X - ringW - gtx.Dp(8)
 						var md D
 						if len(s.Config) > 0 {
 							md = u.layoutConfigMenus(mg, s)
@@ -1543,6 +1556,11 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 						off := op.Offset(image.Pt(max-bd.Size.X, 0)).Push(gtx.Ops)
 						send.Add(gtx.Ops)
 						off.Pop()
+						if ringW > 0 {
+							off := op.Offset(image.Pt(max-bd.Size.X-ringW, (bd.Size.Y-rd.Size.Y)/2)).Push(gtx.Ops)
+							ring.Add(gtx.Ops)
+							off.Pop()
+						}
 						return D{Size: image.Pt(max, h)}
 					})
 				}),
@@ -2297,4 +2315,70 @@ func (u *UI) recallKeys(gtx C, s *Session) {
 			u.pending = append(u.pending, &Attachment{Mime: im.Mime, Data: im.Data})
 		}
 	}
+}
+
+// quotaRing draws the plan usage as a small ring beside Send that fills up
+// (the fullest limit, usually the 5-hour one): accent color, yellow from 80% or when
+// Claude warns, red when a limit is reached. Hovering lists every limit with
+// its reset time. Nothing is shown until the connector has reported usage.
+func (u *UI) quotaRing(gtx C, a *Account) D {
+	m, ok := ringMeter(a.Quota)
+	if !ok {
+		return D{}
+	}
+	if a.quotaBtn.Hovered() {
+		u.app.fetchQuotaLocked(a, time.Minute) // refresh what the popup shows (layout holds the lock)
+	}
+	col := u.p.Accent
+	switch m.level() {
+	case 1:
+		col = u.p.Yellow
+	case 2:
+		col = u.p.Red
+	}
+	frac := float32(min(max(*m.UsedPercent/100, 0), 1))
+	d := a.quotaBtn.Layout(gtx, func(gtx C) D {
+		diam := gtx.Dp(18)
+		gtx.Constraints = layout.Exact(image.Pt(diam, diam))
+		track := material.ProgressCircle(u.th, 1)
+		track.Color = withAlpha(u.p.Dim, 0x55)
+		track.Layout(gtx)
+		if frac > 0 {
+			fill := material.ProgressCircle(u.th, max(frac, 0.02)) // a sliver even at 1%
+			fill.Color = col
+			fill.Layout(gtx)
+		}
+		return D{Size: image.Pt(diam, diam)}
+	})
+	if a.quotaBtn.Hovered() || os.Getenv("CCDESK_TESTQUOTA") != "" { // debug: always show the details
+		u.quotaPopup(gtx, a, d.Size.X)
+	}
+	return d
+}
+
+// quotaPopup floats the usage details above the ring (which sits beside Send),
+// its right edge lined up with the ring's, drawn over everything else.
+func (u *UI) quotaPopup(gtx C, a *Account, ringW int) {
+	lines := quotaLines(a.Quota, time.Now())
+	if len(lines) == 0 {
+		return
+	}
+	gtx.Constraints.Min = image.Point{}
+	gtx.Constraints.Max.X = gtx.Dp(520)
+	pm := op.Record(gtx.Ops)
+	pd := u.popupBox(gtx, func(gtx C) D {
+		return layout.Inset{Top: 2, Bottom: 2, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+			kids := []layout.FlexChild{layout.Rigid(u.label("Plan usage", u.size*0.8, u.p.Bright, true).Layout)}
+			for _, l := range lines {
+				kids = append(kids, layout.Rigid(layout.Spacer{Height: 4}.Layout), layout.Rigid(u.label(l, u.size*0.75, u.p.Fg, false).Layout))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
+		})
+	})
+	popup := pm.Stop()
+	m := op.Record(gtx.Ops)
+	off := op.Offset(image.Pt(ringW-pd.Size.X, -pd.Size.Y-gtx.Dp(8))).Push(gtx.Ops)
+	popup.Add(gtx.Ops)
+	off.Pop()
+	op.Defer(gtx.Ops, m.Stop())
 }

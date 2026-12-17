@@ -63,6 +63,10 @@ permissions and history, exactly as they are in the terminal.
 - **Every session, one list.** All your Claude Code sessions from every project folder,
   including ones started in the terminal, newest first, searchable by title or folder.
   Click to resume.
+- **Right-click a session** to rename it, remove it from the list, or **open it in the Claude
+  Code CLI**: a terminal opens in the session's folder running `claude --resume <id>` for that
+  account. (The CLI's own `/resume` list leaves out sessions started through the Agent SDK,
+  which includes ccdesk's, so this is the way back into them from a terminal.)
 - **Live thinking.** Claude's reasoning streams in as it thinks, then stays readable above the
   answer ("▾ Thought for 12s"). Click the header to fold it.
 - **A real status line.** What Claude is doing right now (*Thinking*, *Running: pytest -q*,
@@ -92,6 +96,11 @@ permissions and history, exactly as they are in the terminal.
 - **`@` file mentions** with autocomplete: fuzzy search across the project (respecting `.gitignore`), or browse
   any folder with `@~/` and `@/` (on Windows also `@C:\` and `@\`).
 - **Session controls** under the message box: permission mode, model and effort.
+- **Find in the conversation** with Ctrl+F: matches in your messages and Claude's replies,
+  "3 of 12", Enter to step through them.
+- **Plan usage at a glance:** a small ring beside the Send button fills up as you use your
+  5-hour and weekly limits (yellow from 80%, red when a limit is reached). Hover it for each
+  limit's percentage and reset time.
 
 ### Accounts and looks
 - **Several Claude accounts at once**, such as a personal Pro plan and a company Enterprise seat,
@@ -179,7 +188,7 @@ make install     # build ccdesk, install to ~/.local/bin with a launcher entry a
 
 Then start **ccdesk** from your app launcher, or run `ccdesk`.
 
-- `make connector` installs a pinned connector release (currently v0.107.0, x86-64 or arm64) to
+- `make connector` installs a pinned connector release (currently v0.118.1, x86-64 or arm64, the same version as the Windows instructions) to
   `~/.local/lib/claude-agent-acp/<version>` and links `current` to it. Running it again is safe.
 - `make install` respects `PREFIX` (default `~/.local`). `make uninstall` removes the binary,
   launcher entry and icon, and never touches your configuration or Claude data.
@@ -236,12 +245,14 @@ need `x86_64-w64-mingw32-windres` (mingw-w64 binutils), `rsvg-convert` and Image
 | Take the suggested prompt | → or Tab, while the message box is empty |
 | Slash-command list | type `/`, then ↑ ↓ to choose, Tab or Enter to insert, Esc to close |
 | Mention a file | type `@` and part of a path or name (fuzzy, within the project; `@~/` or `@/` browse anywhere), then ↑ ↓, Tab or Enter |
+| Find in the conversation | Ctrl+F, then Enter / Shift+Enter for the next / previous match, Esc to close |
 | Scroll a page | PgUp / PgDn |
 | Jump to start or end | Ctrl+Home / Ctrl+End |
 | Copy selection | Ctrl+C |
 | Select a whole reply | Ctrl+A, after clicking in it |
 | Select word or paragraph | double-click or triple-click |
 | Copy or quote-reply | right-click a selection or paragraph |
+| Rename, remove, or open a session in the Claude Code CLI | right-click it in the sidebar |
 | Copy an image | click it |
 
 Commands handled by ccdesk itself:
@@ -377,6 +388,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | File | Responsibility |
 |---|---|
 | `acp.go` | JSON-RPC client for the connector |
+| `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in Claude Code CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |
 | `ui.go` | window layout: sidebar, conversation, message box, menus |
 | `richsel.go`, `markdown.go`, `richhtml.go` | Markdown parsing, selectable rich text, HTML copy |
@@ -391,7 +403,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
 `CCDESK_OPEN=<title>` (open a session at startup), `CCDESK_NEW=<account>`,
 `CCDESK_ACCOUNTS=1`, `CCDESK_PICKER=<account>`, `CCDESK_TESTMENU=open|reply`,
-`CCDESK_TESTCOPY=1`, `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
+`CCDESK_TESTCOPY=1`, `CCDESK_TESTQUOTA=1` (shows the usage details without hovering the ring), `CCDESK_TESTFIND=<text>` (starts with the find bar open on that text), `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
 
 ## Limitations
 

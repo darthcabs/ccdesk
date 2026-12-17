@@ -36,6 +36,9 @@ func localAppData() string {
 // symbolFallback is appended to the configured fonts (Segoe UI lacks ⚙ ↻ ✻ and friends; Gio takes a comma-separated fallback list).
 const symbolFallback = ", Segoe UI Symbol, Segoe UI Emoji"
 
+// exeSuffix is the platform's executable file extension.
+const exeSuffix = ".exe"
+
 // cacheDir holds ccdesk's logs (%LOCALAPPDATA%\ccdesk).
 func cacheDir() string { return filepath.Join(localAppData(), "ccdesk") }
 
