@@ -17,6 +17,13 @@ accounts side by side, and Claude's thinking streaming in as it happens.
 
 </div>
 
+<p align="center">
+  <img src="assets/screenshot-windows.png" width="900"
+       alt="ccdesk on Windows 11 in dark mode: the session list on the left, and a conversation with a tool call and formatted Markdown on the right, in the Windows accent color">
+  <br>
+  <sub>ccdesk on Windows 11: dark mode, the system accent color, Mica title bar.</sub>
+</p>
+
 ---
 
 ## Contents
