@@ -617,6 +617,9 @@ func (u *UI) layoutSidebar(gtx C) D {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, u.label(strings.Join(parts, " · "), u.size*0.72, u.p.Dim, false).Layout),
+						// the running version, small and faint, beside Accounts
+						layout.Rigid(u.label(shortVersion(), u.size*0.62, withAlpha(u.p.Dim, 0xa0), false).Layout),
+						layout.Rigid(layout.Spacer{Width: 8}.Layout),
 						layout.Rigid(func(gtx C) D {
 							fg := u.p.Dim
 							if u.accts.open {

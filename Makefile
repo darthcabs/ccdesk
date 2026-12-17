@@ -3,9 +3,17 @@ GO      ?= go
 PREFIX  ?= $(HOME)/.local
 BIN     := ccdesk
 SOURCES := $(wildcard *.go) go.mod go.sum $(shell find third_party -name '*.go' -o -name '*.c' -o -name '*.h')
+# shown in the sidebar and in the Windows version info: v0.3.0, v0.3.0-2-gabc1234, ...-dirty
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X 'gioui.org/app.ID=ccdesk' -X 'main.version=$(VERSION)'
 
-$(BIN): $(SOURCES)
-	$(GO) build -trimpath -ldflags="-s -w -X 'gioui.org/app.ID=ccdesk'" -o $(BIN) .
+$(BIN): $(SOURCES) .version
+	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
+
+# .version changes only when VERSION does, so a new commit rebuilds the binary
+# even if no source file changed (e.g. after a README-only commit)
+.version: FORCE
+	@echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
 
 ## install: build and install ccdesk, its launcher entry and icon under PREFIX
 install: $(BIN)
@@ -17,9 +25,10 @@ install: $(BIN)
 
 ## windows: cross-compile ccdesk.exe (with icon, manifest and version info) into dist/windows
 WINDRES ?= x86_64-w64-mingw32-windres
-VERSION := $(shell git describe --tags --always 2>/dev/null || echo v0.0.0)
 # "v0.2.0-9-gabc1234" -> 0,2,0,9 for the numeric FILEVERSION
-VERNUMS := $(shell echo $(VERSION) | sed -E 's/^v//; s/-g[0-9a-f]+$$//; s/-dirty$$//' | tr '.-' '  ')
+# the sidebar's form: v0.3.0, v0.3.0-2 (no commit hash, no -dirty)
+SHORTVER := $(shell echo $(VERSION) | sed -E 's/-dirty$$//; s/-g[0-9a-f]+$$//')
+VERNUMS := $(shell echo $(VERSION) | sed -E 's/^v//; s/-dirty$$//; s/-g[0-9a-f]+$$//' | tr '.-' '  ')
 ICON_SIZES := 16 20 24 32 40 48 64 96 128 256
 
 build/ccdesk.ico: assets/ccdesk.svg
@@ -29,12 +38,12 @@ build/ccdesk.ico: assets/ccdesk.svg
 
 rsrc_windows_amd64.syso: winres/ccdesk.rc winres/ccdesk.manifest build/ccdesk.ico FORCE
 	set -- $(VERNUMS) 0 0 0 0; $(WINDRES) -O coff \
-		-DVER_MAJ=$$1 -DVER_MIN=$$2 -DVER_PAT=$$3 -DVER_BUILD=$$4 '-DVER_STR=\"$(VERSION)\"' \
+		-DVER_MAJ=$$1 -DVER_MIN=$$2 -DVER_PAT=$$3 -DVER_BUILD=$$4 '-DVER_STR=\"$(VERSION)\"' '-DVER_SHORT=\"$(SHORTVER)\"' \
 		-i winres/ccdesk.rc -o $@
 
 windows: rsrc_windows_amd64.syso
 	@mkdir -p dist/windows
-	GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w -H=windowsgui -X 'gioui.org/app.ID=ccdesk'" -o dist/windows/ccdesk.exe .
+	GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS) -H=windowsgui" -o dist/windows/ccdesk.exe .
 
 ## connector: download and verify the claude-agent-acp connector
 connector:
@@ -54,7 +63,7 @@ run: $(BIN)
 	./$(BIN)
 
 clean:
-	rm -rf $(BIN) build dist rsrc_windows_amd64.syso
+	rm -rf $(BIN) .version build dist rsrc_windows_amd64.syso
 
 help:
 	@grep -E '^## ' Makefile | sed 's/^## /  make /'

@@ -1,6 +1,7 @@
 // Windows resources for ccdesk.exe: icon, manifest and version information.
 // Built by `make windows` into rsrc_windows_amd64.syso, which go build links
-// into Windows builds only. VER_* and VER_STR come from git describe.
+// into Windows builds only. VER_* come from git describe: VER_STR is the full
+// string (v0.3.0-2-gabc1234), VER_SHORT the one the sidebar shows (v0.3.0-2).
 
 // Gio uses icon 1 for the window and the taskbar; Explorer shows the first icon.
 1 ICON "build/ccdesk.ico"
@@ -28,7 +29,7 @@ BEGIN
       VALUE "LegalCopyright", "Copyright (c) 2026 David Cardoso. MIT License."
       VALUE "OriginalFilename", "ccdesk.exe"
       VALUE "ProductName", "ccdesk"
-      VALUE "ProductVersion", VER_STR
+      VALUE "ProductVersion", VER_SHORT
       VALUE "Comments", "Native desktop client for Claude Code. https://github.com/darthcabs/ccdesk"
     END
   END
