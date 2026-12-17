@@ -943,6 +943,8 @@ func (u *UI) layoutItem(gtx C, it *Item) D {
 		return u.layoutMissingDir(gtx, it)
 	case KError:
 		return u.label(it.Text, u.size*0.85, u.p.Red, false).Layout(gtx)
+	case KLimit:
+		return u.label(it.Text, u.size*0.85, u.p.Yellow, false).Layout(gtx)
 	default:
 		return u.label(it.Text, u.size*0.8, u.p.Dim, false).Layout(gtx)
 	}

@@ -72,6 +72,7 @@ const (
 	KError
 	KPerm
 	KMissingDir // the session's project folder is gone (Text = path)
+	KLimit      // a usage limit was hit (Text = readable explanation, see limits.go)
 )
 
 type Attachment struct {
@@ -950,7 +951,7 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 		s.inFlight--
 		if s.inFlight > 0 { // a later message took over this turn; it reports the end
 			if err != nil {
-				s.add(&Item{Kind: KError, Text: err.Error()})
+				s.add(errorItem(err))
 			}
 			app.mu.Unlock()
 			app.invalidate()
@@ -971,7 +972,7 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 			}
 		}
 		if err != nil {
-			s.add(&Item{Kind: KError, Text: err.Error()})
+			s.add(errorItem(err))
 		} else if res.StopReason != "" && res.StopReason != "end_turn" {
 			s.add(&Item{Kind: KNotice, Text: "Stopped: " + strings.ReplaceAll(res.StopReason, "_", " ")})
 		}
