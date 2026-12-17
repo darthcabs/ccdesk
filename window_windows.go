@@ -108,11 +108,11 @@ func desktopNotify(title, body string) {
 	showToast(title, body)
 	const flashwTray, flashwTimerNoFG = 0x2, 0xC
 	type flashInfo struct {
-		size    uint32
-		hwnd    uintptr
-		flags   uint32
-		count   uint32
-		timeout uint32
+		size  uint32
+		hwnd  uintptr
+		flags uint32
+		_     uint32 // uCount
+		_     uint32 // dwTimeout
 	}
 	fi := flashInfo{hwnd: h, flags: flashwTray | flashwTimerNoFG}
 	fi.size = uint32(unsafe.Sizeof(fi))

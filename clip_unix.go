@@ -53,14 +53,14 @@ func clipboardImage() (mime string, data []byte, ok bool) {
 		return "", nil, false
 	}
 	var uriList bool
-	for _, t := range strings.Split(string(types), "\n") {
+	for t := range strings.SplitSeq(string(types), "\n") {
 		t = strings.TrimSpace(t)
 		if t == "text/uri-list" {
 			uriList = true
 		}
 	}
 	for _, pref := range []string{"image/png", "image/jpeg", "image/webp", "image/gif"} {
-		for _, t := range strings.Split(string(types), "\n") {
+		for t := range strings.SplitSeq(string(types), "\n") {
 			if strings.TrimSpace(t) == pref {
 				b, err := runOut(5*time.Second, "wl-paste", "--no-newline", "--type", pref)
 				if err == nil && len(b) > 0 {
@@ -72,7 +72,7 @@ func clipboardImage() (mime string, data []byte, ok bool) {
 	if uriList {
 		b, err := runOut(time.Second, "wl-paste", "--no-newline", "--type", "text/uri-list")
 		if err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
+			for line := range strings.SplitSeq(string(b), "\n") {
 				line = strings.TrimSpace(line)
 				if !strings.HasPrefix(line, "file://") {
 					continue
@@ -99,11 +99,5 @@ func clipboardFiles() []string { return nil }
 func copyImage(mime string, data []byte) error {
 	cmd := exec.Command("wl-copy", "--type", mime)
 	cmd.Stdin = bytes.NewReader(data)
-	return cmd.Run()
-}
-
-func copyText(s string) error {
-	cmd := exec.Command("wl-copy")
-	cmd.Stdin = strings.NewReader(s)
 	return cmd.Run()
 }

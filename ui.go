@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -420,7 +421,7 @@ func (u *UI) menuButton(gtx C) D {
 		}
 		bw, bh, gap := gtx.Dp(20), gtx.Dp(2), gtx.Dp(5)
 		pad := gtx.Dp(4)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			off := op.Offset(image.Pt(pad, pad+i*(bh+gap))).Push(gtx.Ops)
 			fillRect(gtx, c, image.Pt(bw, bh), 1)
 			off.Pop()
@@ -496,7 +497,6 @@ func (u *UI) layoutSidebar(gtx C) D {
 			layout.Rigid(func(gtx C) D {
 				var kids []layout.FlexChild
 				for i, a := range app.accounts {
-					a := a
 					if i > 0 {
 						kids = append(kids, layout.Rigid(layout.Spacer{Width: 8}.Layout))
 					}
@@ -820,9 +820,9 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 	}
 	// debug: CCDESK_TESTCOPY=1 copies the last reply once, as the Copy link would
 	if os.Getenv("CCDESK_TESTCOPY") != "" && !u.testCopied && !s.Loading {
-		for i := len(s.Items) - 1; i >= 0; i-- {
-			if s.Items[i].Kind == KAgent {
-				s.Items[i].copyBtn.Click()
+		for _, it := range slices.Backward(s.Items) {
+			if it.Kind == KAgent {
+				it.copyBtn.Click()
 				u.testCopied = true
 				break
 			}
@@ -830,8 +830,7 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 	}
 	// debug: CCDESK_TESTMENU=open|reply opens the context menu on the last reply
 	if tm := os.Getenv("CCDESK_TESTMENU"); tm != "" && u.testMenuStage < 2 && !s.Loading {
-		for i := len(s.Items) - 1; i >= 0; i-- {
-			it := s.Items[i]
+		for _, it := range slices.Backward(s.Items) {
 			if it.Kind != KAgent || len(it.mt.blocks) == 0 || it.mt.blocks[0].layKey == [3]int{} {
 				continue
 			}
@@ -988,7 +987,6 @@ func (u *UI) layoutImages(gtx C, imgs []*Attachment) D {
 	}
 	var kids []layout.FlexChild
 	for _, im := range imgs {
-		im := im
 		kids = append(kids, layout.Rigid(func(gtx C) D {
 			return layout.Inset{Right: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {
 				return u.thumb(gtx, im, 320, 220)
@@ -1256,7 +1254,6 @@ func (u *UI) layoutPerm(gtx C, it *Item) D {
 				kids = append(kids, layout.Rigid(func(gtx C) D {
 					var bs []layout.FlexChild
 					for _, o := range it.PermOpts {
-						o := o
 						bs = append(bs, layout.Rigid(func(gtx C) D {
 							return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D {
 								if strings.HasPrefix(o.Kind, "allow") {
@@ -1456,7 +1453,6 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 					}
 					var kids []layout.FlexChild
 					for _, p := range u.pending {
-						p := p
 						kids = append(kids, layout.Rigid(func(gtx C) D {
 							return layout.Inset{Right: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {
 								return layout.Stack{Alignment: layout.NE}.Layout(gtx,
@@ -1855,7 +1851,6 @@ func (u *UI) layoutSlashPopup(gtx C, matches []Command) {
 		return u.popupBox(gtx, func(gtx C) D {
 			var kids []layout.FlexChild
 			for i, c := range matches {
-				i, c := i, c
 				kids = append(kids, layout.Rigid(func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return u.hoverRow(gtx, u.slashBtns[i], i == u.slashIdx, func(gtx C) D {
@@ -1964,7 +1959,6 @@ func (u *UI) dropdown(gtx C, s *Session, o *ConfigOption) D {
 		return u.popupBox(gtx, func(gtx C) D {
 			var kids []layout.FlexChild
 			for _, c := range o.Options {
-				c := c
 				k := o.ID + "\x00" + c.Value
 				if u.ddItems[k] == nil {
 					u.ddItems[k] = new(widget.Clickable)
@@ -2024,7 +2018,7 @@ func (u *UI) handleDrop(mime string, data []byte) {
 		return
 	}
 	var texts []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

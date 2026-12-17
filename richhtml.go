@@ -20,7 +20,7 @@ func (m *msgText) rangeHTML(s, e int) string {
 	var lists []open
 	closeLists := func(level int) {
 		for len(lists) > 0 && lists[len(lists)-1].level >= level {
-			sb.WriteString("</li></" + lists[len(lists)-1].tag + ">")
+			writeAll(&sb, "</li></", lists[len(lists)-1].tag, ">")
 			lists = lists[:len(lists)-1]
 		}
 	}
@@ -40,11 +40,11 @@ func (m *msgText) rangeHTML(s, e int) string {
 		case mdHeading:
 			lvl := min(max(b.Level, 1)+1, 6) // h1 is huge in chat apps
 			t := "h" + string(rune('0'+lvl))
-			sb.WriteString("<" + t + ">" + inner + "</" + t + ">")
+			writeAll(&sb, "<", t, ">", inner, "</", t, ">")
 		case mdCode, mdTable:
-			sb.WriteString(`<pre><code>` + html.EscapeString(string(b.plain[a:z])) + `</code></pre>`)
+			writeAll(&sb, `<pre><code>`, html.EscapeString(string(b.plain[a:z])), `</code></pre>`)
 		case mdQuote:
-			sb.WriteString("<blockquote>" + nl2br(inner) + "</blockquote>")
+			writeAll(&sb, "<blockquote>", nl2br(inner), "</blockquote>")
 		case mdRule:
 			sb.WriteString("<hr>")
 		case mdBullet:
@@ -63,12 +63,12 @@ func (m *msgText) rangeHTML(s, e int) string {
 				}
 			}
 			if len(lists) == 0 || lists[len(lists)-1].level < b.Level {
-				sb.WriteString("<" + tag + ">")
+				writeAll(&sb, "<", tag, ">")
 				lists = append(lists, open{tag, b.Level})
 			}
-			sb.WriteString("<li>" + inner)
+			writeAll(&sb, "<li>", inner)
 		default:
-			sb.WriteString("<p>" + nl2br(inner) + "</p>")
+			writeAll(&sb, "<p>", nl2br(inner), "</p>")
 		}
 	}
 	closeLists(0)
@@ -109,4 +109,11 @@ func spansHTML(spans []rspan, a, z int) string {
 func richCopy(htmlBody, plain string) clipboard.WriteCmd {
 	doc := "<meta charset=\"utf-8\">" + htmlBody
 	return clipboard.WriteCmd{Type: app.RichClipboardMime, Data: readCloser(doc + "\x00" + plain)}
+}
+
+// writeAll appends several strings to sb.
+func writeAll(sb *strings.Builder, parts ...string) {
+	for _, p := range parts {
+		sb.WriteString(p)
+	}
 }

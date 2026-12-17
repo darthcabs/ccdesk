@@ -38,11 +38,11 @@ func configDir() string {
 func connectorPath(p string) string { return expandHome(p) }
 
 // noConsole keeps a child process from opening a console window (Windows only).
-func noConsole(cmd *exec.Cmd) {}
+func noConsole(*exec.Cmd) {}
 
 // adoptChild ties a started child's process tree to ccdesk's lifetime and
 // returns a function that ends the tree (Windows only; nil here).
-func adoptChild(cmd *exec.Cmd) (killTree func()) { return nil }
+func adoptChild(*exec.Cmd) (killTree func()) { return nil }
 
 // queryDark reads the desktop's light/dark preference (freedesktop/GNOME
 // color-scheme setting).
@@ -55,7 +55,7 @@ func queryDark() bool {
 }
 
 // systemAccent is the desktop's accent color, when it has one (Windows only).
-func systemAccent(dark bool) (color.NRGBA, bool) { return color.NRGBA{}, false }
+func systemAccent(bool) (color.NRGBA, bool) { return color.NRGBA{}, false }
 
 // fileURLPath turns a file:// URL into a local path.
 func fileURLPath(u *url.URL) string { return u.Path }

@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // setupLogging sends stderr and the log package to ccdesk.log, unless stderr is
@@ -22,7 +24,7 @@ func setupLogging() {
 		return
 	}
 	// fd 2 itself, so the Go runtime's own crash output lands here too.
-	if err := syscall.Dup3(int(f.Fd()), 2, 0); err == nil {
+	if err := unix.Dup2(int(f.Fd()), 2); err == nil {
 		os.Stderr = os.NewFile(2, "/dev/stderr")
 	}
 	log.SetOutput(os.Stderr)

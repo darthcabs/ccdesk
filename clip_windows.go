@@ -135,7 +135,7 @@ func droppedFiles() []string {
 func hdropFiles(h uintptr) []string {
 	n, _, _ := procDragQueryFileW.Call(h, 0xFFFFFFFF, 0, 0)
 	var out []string
-	for i := uintptr(0); i < n; i++ {
+	for i := range n {
 		l, _, _ := procDragQueryFileW.Call(h, i, 0, 0)
 		buf := make([]uint16, l+1)
 		procDragQueryFileW.Call(h, i, uintptr(unsafe.Pointer(&buf[0])), l+1)
@@ -238,7 +238,7 @@ func decodeDIB(b []byte) (image.Image, error) {
 			sy = y
 		}
 		row := b[off+sy*stride:]
-		for x := 0; x < w; x++ {
+		for x := range w {
 			px := row[x*bpp/8:]
 			i := img.PixOffset(x, y)
 			img.Pix[i], img.Pix[i+1], img.Pix[i+2] = px[2], px[1], px[0]
@@ -290,9 +290,9 @@ func encodeDIB(src image.Image) []byte {
 	le.PutUint16(b[12:], 1)
 	le.PutUint16(b[14:], 32)
 	le.PutUint32(b[20:], uint32(w*h*4))
-	for y := 0; y < h; y++ {
+	for y := range h {
 		row := b[40+(h-1-y)*w*4:]
-		for x := 0; x < w; x++ {
+		for x := range w {
 			i := img.PixOffset(x, y)
 			row[x*4], row[x*4+1], row[x*4+2], row[x*4+3] = img.Pix[i+2], img.Pix[i+1], img.Pix[i], img.Pix[i+3]
 		}
@@ -321,17 +321,5 @@ func copyImage(mime string, data []byte) error {
 			setClipData(f, pngData)
 		}
 		return setClipData(cfDIB, encodeDIB(img))
-	})
-}
-
-func copyText(s string) error {
-	u, err := windows.UTF16FromString(s)
-	if err != nil {
-		return err
-	}
-	b := unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), len(u)*2)
-	return withClipboard(func() error {
-		procEmptyClipboard.Call()
-		return setClipData(cfUnicodeText, b)
 	})
 }

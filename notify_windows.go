@@ -52,13 +52,13 @@ type notifyIconData struct {
 	uCallbackMessage uint32
 	hIcon            uintptr
 	szTip            [128]uint16
-	dwState          uint32
-	dwStateMask      uint32
+	_                uint32 // dwState
+	_                uint32 // dwStateMask
 	szInfo           [256]uint16
 	uVersion         uint32
 	szInfoTitle      [64]uint16
 	dwInfoFlags      uint32
-	guidItem         windows.GUID
+	_                windows.GUID // guidItem
 	hBalloonIcon     uintptr
 }
 

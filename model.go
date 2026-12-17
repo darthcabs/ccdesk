@@ -291,9 +291,10 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 	switch u.SessionUpdate {
 	case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk":
 		kind := KUser
-		if u.SessionUpdate == "agent_message_chunk" {
+		switch u.SessionUpdate {
+		case "agent_message_chunk":
 			kind = KAgent
-		} else if u.SessionUpdate == "agent_thought_chunk" {
+		case "agent_thought_chunk":
 			kind = KThought
 		}
 		if kind == KUser && s.Busy {
@@ -485,10 +486,14 @@ func lineDiff(a, b string) string {
 	if len(al)*len(bl) > 4_000_000 {
 		var sb strings.Builder
 		for _, l := range al {
-			sb.WriteString("- " + l + "\n")
+			sb.WriteString("- ")
+			sb.WriteString(l)
+			sb.WriteString("\n")
 		}
 		for _, l := range bl {
-			sb.WriteString("+ " + l + "\n")
+			sb.WriteString("+ ")
+			sb.WriteString(l)
+			sb.WriteString("\n")
 		}
 		return sb.String()
 	}
@@ -675,7 +680,7 @@ func (app *App) refreshSessions(a *Account) {
 	}
 	var all []*SessionInfo
 	cursor := ""
-	for page := 0; page < 50; page++ {
+	for range 50 {
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
@@ -1102,11 +1107,11 @@ func stripFence(t string) string {
 	if !strings.HasPrefix(s, "```") || !strings.HasSuffix(s, "```") || len(s) < 6 {
 		return t
 	}
-	nl := strings.IndexByte(s, '\n')
-	if nl < 0 {
+	_, body, ok := strings.Cut(s, "\n")
+	if !ok {
 		return t
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(s[nl+1:], "```"), "\n")
+	return strings.TrimSuffix(strings.TrimSuffix(body, "```"), "\n")
 }
 
 // reopenSession forgets an open session and loads it again.

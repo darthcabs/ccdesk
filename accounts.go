@@ -200,7 +200,6 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 		go app.reconnect(a, "Reconnected "+a.Cfg.Name+" with its new folder.")
 	}
 	for _, a := range start {
-		a := a
 		go func() {
 			app.startAccount(a)
 			// a brand-new folder has no login yet: open the login right away

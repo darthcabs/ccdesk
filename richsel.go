@@ -482,7 +482,8 @@ func (m *msgText) selectedText() string {
 			if b.Marker == "•" {
 				sb.WriteString("- ")
 			} else {
-				sb.WriteString(b.Marker + " ")
+				sb.WriteString(b.Marker)
+				sb.WriteString(" ")
 			}
 		}
 		sb.WriteString(string(b.plain[a:z]))

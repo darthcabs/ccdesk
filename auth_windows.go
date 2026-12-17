@@ -28,7 +28,7 @@ func batchEcho(s string) string {
 // inherit our environment. The batch file creates marker when the command ends.
 func openLoginTerminal(a *Account, command string, args []string, marker string) error {
 	var b strings.Builder
-	line := func(s string) { b.WriteString(s + "\r\n") }
+	line := func(s string) { b.WriteString(s); b.WriteString("\r\n") }
 	line("@echo off")
 	line("chcp 65001 >nul")
 	line("title ccdesk login: " + batchEcho(a.Cfg.Name))
@@ -39,11 +39,11 @@ func openLoginTerminal(a *Account, command string, args []string, marker string)
 	}
 	line("echo ccdesk: logging in to the " + batchEcho(a.Cfg.Name) + " account")
 	line("echo.")
-	cmd := batchArg(command)
+	words := []string{batchArg(command)}
 	for _, arg := range args {
-		cmd += " " + batchArg(arg)
+		words = append(words, batchArg(arg))
 	}
-	line(cmd)
+	line(strings.Join(words, " "))
 	line("set st=%errorlevel%")
 	line("echo.")
 	line(`if "%st%"=="0" (echo Done. You can close this window ^(any key^).) else (echo Login failed ^(exit %st%^). Press any key to close.)`)

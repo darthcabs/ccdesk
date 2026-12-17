@@ -88,7 +88,7 @@ func parseMarkdown(src string) []mdBlock {
 			if marker, rest, ok := listItem(trim); ok {
 				flush()
 				indent := (len(line) - len(strings.TrimLeft(line, " \t"))) / 2
-				text := rest
+				parts := []string{rest}
 				// continuation lines (indented, not a new item)
 				for i+1 < len(lines) {
 					nx := lines[i+1]
@@ -99,10 +99,10 @@ func parseMarkdown(src string) []mdBlock {
 					if _, _, isItem := listItem(nt); isItem || strings.HasPrefix(nt, "```") {
 						break
 					}
-					text += " " + nt
+					parts = append(parts, nt)
 					i++
 				}
-				out = append(out, mdBlock{Kind: mdBullet, Level: indent, Marker: marker, Text: text})
+				out = append(out, mdBlock{Kind: mdBullet, Level: indent, Marker: marker, Text: strings.Join(parts, " ")})
 			} else {
 				para = append(para, trim)
 			}
@@ -243,7 +243,9 @@ func parseInline(s string) []span {
 						url := rest[:cp]
 						cur.WriteString(label)
 						if url != label && !strings.HasPrefix(url, "#") {
-							cur.WriteString(" (" + url + ")")
+							cur.WriteString(" (")
+							cur.WriteString(url)
+							cur.WriteString(")")
 						}
 						i = cb + 2 + len([]rune(rest[:cp]))
 						continue

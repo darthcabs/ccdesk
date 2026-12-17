@@ -77,7 +77,7 @@ func buildIndex(root string) []string {
 	git := exec.Command("git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z")
 	noConsole(git)
 	if out, err := git.Output(); err == nil && len(out) > 0 {
-		for _, f := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
+		for f := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
 			if f != "" && len(files) < maxIndexed {
 				files = append(files, f)
 			}
@@ -337,7 +337,6 @@ func (u *UI) layoutAtPopup(gtx C, matches []string) {
 		return u.popupBox(gtx, func(gtx C) D {
 			var kids []layout.FlexChild
 			for i, p := range matches {
-				i, p := i, p
 				kids = append(kids, layout.Rigid(func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return u.hoverRow(gtx, u.atBtns[i], i == u.atIdx, func(gtx C) D {
