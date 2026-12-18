@@ -84,16 +84,53 @@ func baseBuiltinPalette(dark bool) Palette {
 	}
 }
 
-// paletteFor resolves an account's theme and accent into colors.
+// paletteFor resolves an account's theme, background and accent into colors.
 func paletteFor(c AccountConfig) Palette {
 	p := LoadPalette(c.Theme)
-	if c.Accent != "" {
-		if acc, ok := parseHex(c.Accent); ok {
-			p = withAccent(p, acc)
+	bg, customBg := parseHex(c.Background)
+	if customBg {
+		p = withBackground(p, bg)
+	}
+	if acc, ok := parseHex(c.Accent); ok {
+		p = withAccent(p, acc)
+		if customBg {
+			p.Sel = mix(p.Bg, acc, 0.2) // selection follows the new background too
 		}
 	}
 	return p
 }
+
+// withBackground puts a theme on another background. The sidebar, code
+// blocks and cards are derived from it the way the built-in themes do it. If
+// the new background is dark where the theme is light (or the reverse), the
+// text and status colors come from the built-in theme of that kind, so
+// everything stays readable.
+func withBackground(p Palette, bg color.NRGBA) Palette {
+	bg.A = 0xff
+	dark := luminance(bg) < 0.5
+	if dark != p.Dark {
+		b := baseBuiltinPalette(dark)
+		p.Fg, p.Dim, p.Bright, p.Muted = b.Fg, b.Dim, b.Bright, b.Muted
+		p.Red, p.Green, p.Yellow, p.Magenta, p.Cyan = b.Red, b.Green, b.Yellow, b.Magenta, b.Cyan
+		p.Dark = dark
+		if isBuiltinTheme(p.Name) {
+			if acc, ok := systemAccent(dark); ok { // the system accent's shade for this kind
+				p = withAccent(p, acc)
+			}
+		}
+	}
+	p.Bg = bg
+	if dark {
+		p.Side, p.Deep, p.Card = shade(bg, true, 0.20), shade(bg, true, 0.40), shade(bg, false, 0.06)
+	} else {
+		p.Side, p.Deep, p.Card = shade(bg, true, 0.04), shade(bg, true, 0.08), shade(bg, true, 0.045)
+	}
+	p.Sel = mix(bg, p.Accent, 0.2)
+	return p
+}
+
+// backgroundPresets are offered in the theme picker: dark ones, then light ones.
+var backgroundPresets = []string{"#0b0b0e", "#1a1b26", "#1e1e2e", "#282a36", "#ffffff", "#f4f1ea", "#eef1f5"}
 
 func withAccent(p Palette, acc color.NRGBA) Palette {
 	p.Accent = acc

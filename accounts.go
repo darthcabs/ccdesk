@@ -24,6 +24,7 @@ type acctDraft struct {
 	defaultDir widget.Editor
 	theme      string
 	accent     string
+	background string
 	removed    bool
 
 	themeBtn, loginBtn, removeBtn widget.Clickable
@@ -53,7 +54,7 @@ func (u *UI) openAccounts() {
 	sc.drafts = nil
 	sc.list.Axis = layout.Vertical
 	for _, a := range u.app.accounts {
-		d := &acctDraft{acct: a, theme: a.Cfg.Theme, accent: a.Cfg.Accent}
+		d := &acctDraft{acct: a, theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background}
 		d.name = newEditor(a.Cfg.Name)
 		d.dir = newEditor(a.Cfg.ConfigDir)
 		d.defaultDir = newEditor(a.Cfg.DefaultDir)
@@ -92,6 +93,7 @@ func (d *acctDraft) config() AccountConfig {
 		DefaultDir: strings.TrimSpace(d.defaultDir.Text()),
 		Theme:      d.theme,
 		Accent:     d.accent,
+		Background: d.background,
 	}
 	if c.ConfigDir == "" && d.acct == nil {
 		c.ConfigDir = "~/.claude-" + firstNonEmpty(slug(c.Name), "account")
@@ -296,7 +298,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 }
 
 func (u *UI) accountCard(gtx C, d *acctDraft) D {
-	pal := paletteFor(AccountConfig{Theme: d.theme, Accent: d.accent})
+	pal := paletteFor(AccountConfig{Theme: d.theme, Accent: d.accent, Background: d.background})
 	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return widget.Border{Color: withAlpha(pal.Accent, 0xa0), CornerRadius: 8, Width: 1.5}.Layout(gtx, func(gtx C) D {

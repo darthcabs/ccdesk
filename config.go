@@ -18,6 +18,9 @@ type AccountConfig struct {
 	Theme string `toml:"theme"`
 	// Accent overrides the theme's accent color ("#rrggbb"); empty = the theme's own.
 	Accent string `toml:"accent,omitempty"`
+	// Background overrides the theme's background ("#rrggbb"); the sidebar,
+	// cards and code blocks are derived from it. Empty = the theme's own.
+	Background string `toml:"background,omitempty"`
 	// DefaultDir is where new sessions start.
 	DefaultDir string `toml:"default_dir"`
 }

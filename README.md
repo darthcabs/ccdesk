@@ -107,7 +107,7 @@ permissions and history, exactly as they are in the terminal.
   each with its own login, history and look. With a single account, all of the account UI
   disappears.
 - **Themes:** Auto (follows your desktop's light/dark setting, and on Windows its accent color),
-  Light, Dark, and any accent color.
+  Light, Dark, and any accent and background color.
   On [Omarchy](https://omarchy.org) every installed Omarchy theme is available too, and
   "current" follows the system theme live.
 - **`/login` and `/logout`** work from inside the app.
@@ -294,6 +294,9 @@ The **Theme** button in the header, or on an account's card, opens the appearanc
   built-in themes also take the Windows accent color, in the shade Windows' own apps use for the
   mode, unless you pick one.
 - **Accent color**: eight presets, the theme's own accent, or any `#rrggbb`.
+- **Background**: a few presets, the theme's own, or any `#rrggbb`. The sidebar, cards and code
+  blocks follow it, and a light background on a dark theme (or the reverse) switches the text
+  colors too, so it stays readable.
 - **Omarchy themes**, when Omarchy is installed: every installed theme, or *current* to follow the
   system theme as it changes.
 
@@ -323,6 +326,7 @@ show_thinking      = true            # stream Claude's thinking summaries
   config_dir  = ""                   # "" = Claude's default folder, ~/.claude
   theme       = "auto"               # auto | light | dark | an Omarchy theme | current
   accent      = "#3b82f6"            # optional
+  background  = "#1a1b26"            # optional; the sidebar, cards and code blocks follow it
   default_dir = "~/Projects"
 
 [[account]]

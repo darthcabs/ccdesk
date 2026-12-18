@@ -113,6 +113,9 @@ type UI struct {
 	accentBtns    []*widget.Clickable
 	accentDefault widget.Clickable
 	accentHex     widget.Editor
+	bgBtns        []*widget.Clickable
+	bgDefault     widget.Clickable
+	bgHex         widget.Editor
 	testMenuStage int
 	testMenuAt    time.Time
 	sideMargin    int // empty space beside the centred column (text selection extends into it) // height of the editor box last frame (for anchoring the slash popup)
@@ -1609,6 +1612,15 @@ func (u *UI) openPicker(a *Account) {
 	}
 	u.accentHex.SingleLine = true
 	u.accentHex.SetText(a.Cfg.Accent)
+	u.bgHex.SingleLine = true
+	u.bgHex.SetText(a.Cfg.Background)
+}
+
+// setBackground changes an account's background ("" = the theme's own).
+func (u *UI) setBackground(a *Account, bg string) {
+	a.Cfg.Background = bg
+	a.Pal = paletteFor(*a.Cfg)
+	saveConfig(u.app.cfg)
 }
 
 func (u *UI) setAppearance(a *Account, theme, accent string) {
@@ -1623,6 +1635,7 @@ func (u *UI) layoutPicker(gtx C) D {
 		if u.pickerDraft != nil {
 			u.pickerDraft.theme = a.Cfg.Theme
 			u.pickerDraft.accent = a.Cfg.Accent
+			u.pickerDraft.background = a.Cfg.Background
 			u.pickerDraft = nil
 		}
 		u.pickerAcct = nil
@@ -1645,6 +1658,34 @@ func (u *UI) layoutPicker(gtx C) D {
 	if u.accentDefault.Clicked(gtx) {
 		u.setAppearance(a, a.Cfg.Theme, "")
 		u.accentHex.SetText("")
+	}
+	for len(u.bgBtns) < len(backgroundPresets) {
+		u.bgBtns = append(u.bgBtns, new(widget.Clickable))
+	}
+	for i, c := range backgroundPresets {
+		if u.bgBtns[i].Clicked(gtx) {
+			u.setBackground(a, c)
+			u.bgHex.SetText(c)
+		}
+	}
+	if u.bgDefault.Clicked(gtx) {
+		u.setBackground(a, "")
+		u.bgHex.SetText("")
+	}
+	for {
+		ev, ok := u.bgHex.Update(gtx)
+		if !ok {
+			break
+		}
+		if _, ok := ev.(widget.ChangeEvent); ok {
+			t := strings.TrimSpace(u.bgHex.Text())
+			if !strings.HasPrefix(t, "#") {
+				t = "#" + t
+			}
+			if _, ok := parseHex(t); ok && len(t) == 7 && !strings.EqualFold(t, a.Cfg.Background) {
+				u.setBackground(a, strings.ToLower(t))
+			}
+		}
 	}
 	for {
 		ev, ok := u.accentHex.Update(gtx)
@@ -1703,59 +1744,67 @@ func (u *UI) layoutPicker(gtx C) D {
 			})
 		}
 	}
-	accentRow := func(gtx C) D {
-		var kids []layout.FlexChild
-		dot := func(btn *widget.Clickable, c color.NRGBA, selected bool) layout.FlexChild {
-			return layout.Rigid(func(gtx C) D {
-				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-					return btn.Layout(gtx, func(gtx C) D {
-						pointer.CursorPointer.Add(gtx.Ops)
-						sz := gtx.Dp(30)
-						if selected {
-							fillRect(gtx, u.p.Fg, image.Pt(sz, sz), sz/2)
-							in := gtx.Dp(3)
-							off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-							fillRect(gtx, u.p.Bg, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
-							off.Pop()
-							in = gtx.Dp(5)
-							off = op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-							fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
-							off.Pop()
-						} else {
-							fillRect(gtx, c, image.Pt(sz, sz), sz/2)
-						}
-						return D{Size: image.Pt(sz, sz)}
-					})
+	dot := func(btn *widget.Clickable, c color.NRGBA, selected bool) layout.FlexChild {
+		return layout.Rigid(func(gtx C) D {
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+				return btn.Layout(gtx, func(gtx C) D {
+					pointer.CursorPointer.Add(gtx.Ops)
+					sz := gtx.Dp(30)
+					if selected {
+						fillRect(gtx, u.p.Fg, image.Pt(sz, sz), sz/2)
+						in := gtx.Dp(3)
+						off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
+						fillRect(gtx, u.p.Bg, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
+						off.Pop()
+						in = gtx.Dp(5)
+						off = op.Offset(image.Pt(in, in)).Push(gtx.Ops)
+						fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
+						off.Pop()
+					} else {
+						fillRect(gtx, u.p.Muted, image.Pt(sz, sz), sz/2) // outline: shows a dot as dark or light as the panel
+						in := gtx.Dp(1)
+						off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
+						fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
+						off.Pop()
+					}
+					return D{Size: image.Pt(sz, sz)}
 				})
 			})
-		}
-		for i, c := range accentPresets {
-			kids = append(kids, dot(u.accentBtns[i], hex(c), strings.EqualFold(a.Cfg.Accent, c)))
-		}
-		kids = append(kids,
-			layout.Rigid(func(gtx C) D {
-				fg := u.p.Dim
-				if a.Cfg.Accent == "" {
-					fg = u.p.Fg
-				}
-				return layout.Inset{Right: 12}.Layout(gtx, func(gtx C) D {
-					return u.button(gtx, &u.accentDefault, "Theme's own", u.p.Bg, fg, true)
-				})
-			}),
-			layout.Rigid(func(gtx C) D {
-				gtx.Constraints.Max.X = gtx.Dp(130)
-				return u.field(gtx, &u.accentHex, "#rrggbb", u.size*0.85, true, false)
-			}),
-		)
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+		})
 	}
+	colorRow := func(presets []string, btns []*widget.Clickable, current string, def *widget.Clickable, hexEd *widget.Editor) layout.Widget {
+		return func(gtx C) D {
+			var kids []layout.FlexChild
+			for i, c := range presets {
+				kids = append(kids, dot(btns[i], hex(c), strings.EqualFold(current, c)))
+			}
+			kids = append(kids,
+				layout.Rigid(func(gtx C) D {
+					fg := u.p.Dim
+					if current == "" {
+						fg = u.p.Fg
+					}
+					return layout.Inset{Right: 12}.Layout(gtx, func(gtx C) D {
+						return u.button(gtx, def, "Theme's own", u.p.Bg, fg, true)
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					gtx.Constraints.Max.X = gtx.Dp(130)
+					return u.field(gtx, hexEd, "#rrggbb", u.size*0.85, true, false)
+				}),
+			)
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+		}
+	}
+	accentRow := colorRow(accentPresets, u.accentBtns, a.Cfg.Accent, &u.accentDefault, &u.accentHex)
+	bgRow := colorRow(backgroundPresets, u.bgBtns, a.Cfg.Background, &u.bgDefault, &u.bgHex)
 
 	var rows []layout.Widget
 	rows = append(rows, heading("MODE"))
 	for _, n := range u.themeNames[:3] {
 		rows = append(rows, themeRow(n))
 	}
-	rows = append(rows, heading("ACCENT COLOR"), accentRow)
+	rows = append(rows, heading("ACCENT COLOR"), accentRow, heading("BACKGROUND"), bgRow)
 	if len(u.themeNames) > 3 {
 		rows = append(rows, heading("OMARCHY THEMES"))
 		for _, n := range u.themeNames[3:] {
