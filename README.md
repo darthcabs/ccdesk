@@ -286,7 +286,7 @@ account you can set:
 - **Theme** and accent color.
 
 With several accounts, a color drop beside the New-session button shows which one the next session
-will use, and tints the button. Click the drop to pick another; ccdesk remembers the choice. A session keeps its account
+will use. Click the drop to pick another; ccdesk remembers the choice. A session keeps its account
 for good.
 
 **+ Add account** suggests a folder (`~/.claude-<name>`) and a distinct accent. When you save,

@@ -1,7 +1,7 @@
 package main
 
 // The sidebar's new-session button. With several accounts, a color drop
-// beside it shows which one the session will use, and tints the button. Clicking the
+// beside it shows which one the session will use. Clicking the
 // drop lists the accounts; picking one only selects it, leaving the open
 // conversation alone. The choice is saved as new_session_account.
 
@@ -75,9 +75,13 @@ func (u *UI) updateAcctPick(gtx C) {
 }
 
 // acctLines is the agent with the account's type (or name) smaller under it.
-func (u *UI) acctLines(gtx C, a *Account) D {
+func (u *UI) acctLines(gtx C, a *Account, selected bool) D {
+	dim := u.p.Dim
+	if selected {
+		dim = u.dimOn(u.acctHighlight(a))
+	}
 	name := u.label(a.agentName(), u.size*0.9, u.p.Fg, true)
-	typ := u.label(u.app.subName(a), u.size*0.72, u.p.Dim, false)
+	typ := u.label(u.app.subName(a), u.size*0.72, dim, false)
 	name.MaxLines, typ.MaxLines = 1, 1
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(name.Layout), layout.Rigid(typ.Layout))
@@ -90,8 +94,8 @@ func (u *UI) layoutNewButton(gtx C) D {
 	w := gtx.Constraints.Max.X
 	bg, fg := a.Pal.Accent, a.Pal.OnAcc
 	mainW, dropW := w, 0
-	if multi { // a soft tint of the drop's color, whatever theme is showing
-		bg, fg = mix(u.p.Side, a.Pal.Accent, 0.25), u.p.Fg
+	if multi { // neutral: only the drop has the account's color
+		bg, fg = mix(u.p.Side, u.p.Fg, 0.1), u.p.Fg
 		dropW = gtx.Dp(58)
 		mainW = w - dropW - gtx.Dp(6)
 	}
@@ -150,12 +154,13 @@ func (u *UI) layoutAcctList(gtx C, cur *Account, y int) {
 	off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 	g := gtx
 	g.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
-	u.popupBox(g, func(gtx C) D {
+	// a neutral border: the accent would be the open conversation's, not the next one's
+	u.popupBoxIn(g, mix(u.p.Side, u.p.Fg, 0.3), func(gtx C) D {
 		var kids []layout.FlexChild
 		for _, a := range u.app.accounts {
 			kids = append(kids, layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return u.hoverRow(gtx, &a.newBtn, a == cur, func(gtx C) D {
+				return hoverRowIn(gtx, &a.newBtn, a == cur, u.acctHighlight(a), func(gtx C) D {
 					return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
@@ -164,7 +169,7 @@ func (u *UI) layoutAcctList(gtx C, cur *Account, y int) {
 								return D{Size: image.Pt(s+gtx.Dp(10), s)}
 							}),
 							layout.Flexed(1, func(gtx C) D {
-								return u.acctLines(gtx, a)
+								return u.acctLines(gtx, a, a == cur)
 							}),
 							layout.Rigid(func(gtx C) D {
 								if a != cur {

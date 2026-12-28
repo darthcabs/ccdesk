@@ -231,15 +231,20 @@ func (u *UI) button(gtx C, btn *widget.Clickable, txt string, bg, fg color.NRGBA
 
 // hoverRow wraps w in a clickable with hover highlight.
 func (u *UI) hoverRow(gtx C, btn *widget.Clickable, selected bool, w layout.Widget) D {
+	return hoverRowIn(gtx, btn, selected, u.p.Sel, w)
+}
+
+// hoverRowIn is hoverRow with its own highlight color.
+func hoverRowIn(gtx C, btn *widget.Clickable, selected bool, hl color.NRGBA, w layout.Widget) D {
 	return btn.Layout(gtx, func(gtx C) D {
 		pointer.CursorPointer.Add(gtx.Ops)
 		m := op.Record(gtx.Ops)
 		d := w(gtx)
 		call := m.Stop()
 		if selected {
-			fillRect(gtx, u.p.Sel, d.Size, gtx.Dp(6))
+			fillRect(gtx, hl, d.Size, gtx.Dp(6))
 		} else if btn.Hovered() {
-			fillRect(gtx, withAlpha(u.p.Sel, 0x90), d.Size, gtx.Dp(6))
+			fillRect(gtx, withAlpha(hl, 0x90), d.Size, gtx.Dp(6))
 		}
 		call.Add(gtx.Ops)
 		return d
@@ -638,6 +643,12 @@ func (u *UI) layoutSidebar(gtx C) D {
 	})
 }
 
+// acctHighlight is the background of a selected list row that belongs to a.
+func (u *UI) acctHighlight(a *Account) color.NRGBA { return mix(u.p.Side, a.Pal.Accent, 0.22) }
+
+// dimOn is secondary text on a highlight, where some themes' Dim is too faint.
+func (u *UI) dimOn(bg color.NRGBA) color.NRGBA { return mix(bg, u.p.Fg, 0.65) }
+
 func (u *UI) sessionRow(gtx C, r *SessionInfo) D {
 	app := u.app
 	selected := app.active != nil && app.active.Acct == r.Acct && app.active.ID == r.ID
@@ -649,7 +660,11 @@ func (u *UI) sessionRow(gtx C, r *SessionInfo) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		// record the row so a right-click area can enclose it (keeping the row clickable)
 		m := op.Record(gtx.Ops)
-		d := u.hoverRow(gtx, &r.click, selected, func(gtx C) D {
+		hl := u.p.Sel
+		if len(app.accounts) > 1 { // in the account's color, like the stripe
+			hl = u.acctHighlight(r.Acct)
+		}
+		d := hoverRowIn(gtx, &r.click, selected, hl, func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
 				// account stripe
 				layout.Rigid(func(gtx C) D {
@@ -672,7 +687,11 @@ func (u *UI) sessionRow(gtx C, r *SessionInfo) D {
 								if len(app.accounts) > 1 {
 									meta = r.Acct.agentName() + " " + app.subName(r.Acct) + " · " + meta
 								}
-								l := u.label(meta, u.size*0.7, u.p.Dim, false)
+								c := u.p.Dim
+								if selected {
+									c = u.dimOn(hl)
+								}
+								l := u.label(meta, u.size*0.7, c, false)
 								l.MaxLines = 1
 								return l.Layout(gtx)
 							}),
@@ -735,9 +754,7 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 
 func (u *UI) layoutHeader(gtx C, s *Session) D {
 	a := s.Acct
-	// tinted with the account's color, fainter than the new-session button as it's much larger
-	bg := mix(u.p.Bg, u.p.Accent, 0.14)
-	dim := mix(bg, u.p.Fg, 0.72) // the theme's Dim is too faint on some tints
+	dim := mix(u.p.Bg, u.p.Fg, 0.72)
 	pill := func(gtx C) D {
 		multi := len(u.app.accounts) > 1
 		if !multi && a.Plan == "" {
@@ -782,7 +799,6 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			)
 		}
 	}
-	m := op.Record(gtx.Ops)
 	d := layout.Inset{Top: 10, Bottom: 10, Left: 18, Right: 14}.Layout(gtx, func(gtx C) D {
 		// narrow header: the title gets its own full-width line under the pill
 		if gtx.Constraints.Max.X < gtx.Dp(700) {
@@ -798,7 +814,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 						layout.Rigid(pill),
 						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 						layout.Rigid(func(gtx C) D {
-							return u.button(gtx, &a.themeBtn, "Theme", bg, dim, true)
+							return u.button(gtx, &a.themeBtn, "Theme", u.p.Bg, dim, true)
 						}),
 					)
 				}),
@@ -817,15 +833,15 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, title(1)),
 			layout.Rigid(func(gtx C) D {
-				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), bg, dim, true)
+				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, dim, true)
 			}),
 		)
 	})
-	call := m.Stop()
-	d.Size.X = gtx.Constraints.Max.X
-	fillRect(gtx, bg, d.Size, 0)
-	call.Add(gtx.Ops)
-	return d
+	// a thin line in the account's color sets the header off from the conversation
+	line := gtx.Dp(2)
+	defer op.Offset(image.Pt(0, d.Size.Y-line)).Push(gtx.Ops).Pop()
+	fillRect(gtx, mix(u.p.Bg, u.p.Accent, 0.55), image.Pt(gtx.Constraints.Max.X, line), 0)
+	return D{Size: image.Pt(gtx.Constraints.Max.X, d.Size.Y)}
 }
 
 func (u *UI) layoutTranscript(gtx C, s *Session) D {
@@ -1951,8 +1967,13 @@ func floatAbove(gtx C, gap int, w layout.Widget) {
 }
 
 func (u *UI) popupBox(gtx C, w layout.Widget) D {
+	return u.popupBoxIn(gtx, withAlpha(u.p.Accent, 0x90), w)
+}
+
+// popupBoxIn is popupBox with its own border color.
+func (u *UI) popupBoxIn(gtx C, border color.NRGBA, w layout.Widget) D {
 	return bgBox(gtx, u.p.Side, 8, func(gtx C) D {
-		return widget.Border{Color: withAlpha(u.p.Accent, 0x90), CornerRadius: 8, Width: 1}.Layout(gtx, func(gtx C) D {
+		return widget.Border{Color: border, CornerRadius: 8, Width: 1}.Layout(gtx, func(gtx C) D {
 			return layout.UniformInset(6).Layout(gtx, w)
 		})
 	})
