@@ -69,6 +69,8 @@ permissions and history, exactly as they are in the terminal.
   which includes ccdesk's, so this is the way back into them from a terminal.)
 - **Live thinking.** Claude's reasoning streams in as it thinks, then stays readable above the
   answer ("▾ Thought for 12s"). Click the header to fold it.
+- **Compaction in one line.** When Claude summarizes a long conversation to free up context, you get
+  a small "Conversation compacted" line; click it to read the summary.
 - **A real status line.** What Claude is doing right now (*Thinking*, *Running: pytest -q*,
   *Writing*, *Waiting for your permission*), elapsed time and context size, updated every second.
 - **Rendered Markdown.** Headings, lists, quotes, tables, inline `code` and code blocks.
@@ -453,6 +455,8 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `acctpick.go` | the + New session button and its color drop |
 | `codex.go` | what differs for Codex accounts (connector, quota labels, steering) |
 | `newcfg.go` | the settings a new session starts with |
+| `toolinput.go` | tool calls' arguments as readable text, for tool and permission cards |
+| `compact.go` | the "Conversation compacted" line |
 | `filter.go`, `sideresize.go` | the session list's account filter, dragging the sidebar's edge |
 | `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |

@@ -81,6 +81,7 @@ const (
 	KError
 	KPerm
 	KMissingDir // the session's project folder is gone (Text = path)
+	KCompact    // the agent summarized the conversation to free context (Text = summary, see compact.go)
 	KLimit      // a usage limit was hit (Text = readable explanation, see limits.go)
 )
 
@@ -311,6 +312,10 @@ type sessionUpdate struct {
 	AvailableCommands []Command       `json:"availableCommands"`
 	CurrentModeID     string          `json:"currentModeId"`
 	ConfigOptions     []ConfigOption  `json:"configOptions"`
+
+	CompactionID string          `json:"compactionId"`
+	Summary      json.RawMessage `json:"summary"` // []contentBlock
+	Error        json.RawMessage `json:"error"`   // a string, for a failed compaction
 }
 
 func (s *Session) applyUpdate(u *sessionUpdate) {
@@ -347,6 +352,8 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 				it.Text += fmt.Sprintf("\n[%s]", cb.Resource.URI)
 			}
 		}
+	case "compaction_update":
+		s.applyCompaction(u)
 	case "tool_call", "tool_call_update":
 		it := s.byTool[u.ToolCallID]
 		if it == nil {
@@ -498,26 +505,6 @@ func formatRaw(raw json.RawMessage) string {
 		return string(b)
 	}
 	return string(raw)
-}
-
-func formatToolInput(raw json.RawMessage) string {
-	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil {
-		return formatRaw(raw)
-	}
-	if c, ok := m["command"].(string); ok {
-		return "$ " + c
-	}
-	if p, ok := m["file_path"].(string); ok && len(m) <= 3 {
-		return shortenHome(p)
-	}
-	if q, ok := m["pattern"].(string); ok {
-		if p, ok := m["path"].(string); ok {
-			return q + "  in " + shortenHome(p)
-		}
-		return q
-	}
-	return formatRaw(raw)
 }
 
 // lineDiff produces a compact +/- diff (LCS on lines, capped for size).
@@ -712,6 +699,8 @@ func (app *App) startAccount(a *Account) {
 	caps := map[string]any{
 		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal": false,
+		// report compactions as such, not as a tool call and a user message
+		"session": map[string]any{"compaction": map[string]any{}},
 	}
 	if a.Cfg.agent() == agentClaude {
 		// The connector only forwards prompt suggestions to clients using its
@@ -868,6 +857,7 @@ func (app *App) onRequest(a *Account, method string, params json.RawMessage) (an
 				ToolCallID string          `json:"toolCallId"`
 				Title      string          `json:"title"`
 				RawInput   json.RawMessage `json:"rawInput"`
+				Content    json.RawMessage `json:"content"`
 			} `json:"toolCall"`
 			Options []struct {
 				OptionID string `json:"optionId"`
@@ -891,7 +881,7 @@ func (app *App) onRequest(a *Account, method string, params json.RawMessage) (an
 		}
 		it := &Item{Kind: KPerm, permCh: ch, PermTitle: title}
 		if len(p.ToolCall.RawInput) > 0 && string(p.ToolCall.RawInput) != "null" {
-			it.Input = formatToolInput(p.ToolCall.RawInput)
+			it.Input, it.Diff = permText(title, p.ToolCall.RawInput, p.ToolCall.Content)
 		}
 		for _, o := range p.Options {
 			it.PermOpts = append(it.PermOpts, &PermOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})

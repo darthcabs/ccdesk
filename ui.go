@@ -947,6 +947,8 @@ func (u *UI) layoutItem(gtx C, it *Item) D {
 		return u.layoutAgent(gtx, it)
 	case KThought:
 		return u.layoutThought(gtx, it)
+	case KCompact:
+		return u.layoutCompact(gtx, it)
 	case KTool:
 		return u.layoutTool(gtx, it)
 	case KPlan:
@@ -1112,7 +1114,12 @@ func (u *UI) toolStatus(it *Item) (string, color.NRGBA) {
 	}
 }
 
+// showTabs replaces tabs for display: fonts have no glyph for them.
+func showTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
+
+// truncLines prepares a tool's text for display: tabs expanded, at most maxLines lines.
 func truncLines(s string, maxLines int) string {
+	s = showTabs(s)
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	if len(lines) <= maxLines {
 		return strings.Join(lines, "\n")
@@ -1126,7 +1133,7 @@ func (u *UI) layoutTool(gtx C, it *Item) D {
 	if title == "" {
 		title = it.ToolKind
 	}
-	title = strings.ReplaceAll(title, "\n", " ")
+	title = showTabs(strings.ReplaceAll(title, "\n", " "))
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	return bgBox(gtx, withAlpha(u.p.Card, 0xb0), 6, func(gtx C) D {
 		return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
@@ -1163,7 +1170,8 @@ func (u *UI) layoutTool(gtx C, it *Item) D {
 					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
-								if it.Input == "" || it.Input == it.Title {
+								// an edit's input is the diff below, as raw JSON
+								if it.Input == "" || it.Input == it.Title || it.Diff != "" {
 									return D{}
 								}
 								return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
@@ -1247,7 +1255,7 @@ func (u *UI) layoutPerm(gtx C, it *Item) D {
 				layout.Rigid(u.label("Permission needed", u.size*0.8, u.p.Accent, true).Layout),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, func(gtx C) D {
-						l := u.label(it.PermTitle, u.size, u.p.Bright, false)
+						l := u.label(showTabs(it.PermTitle), u.size, u.p.Bright, false)
 						l.Font = u.font(false, false, true)
 						return l.Layout(gtx)
 					})
@@ -1260,6 +1268,7 @@ func (u *UI) layoutPerm(gtx C, it *Item) D {
 						return u.selectable(gtx, &it.inSel, truncLines(it.Input, 30), u.font(false, false, true), u.size*0.85, u.p.Dim)
 					})
 				}),
+				layout.Rigid(func(gtx C) D { return u.layoutDiff(gtx, it.Diff) }),
 			}
 			if it.PermDone != "" {
 				kids = append(kids, layout.Rigid(u.label("→ "+it.PermDone, u.size*0.85, u.p.Dim, false).Layout))
@@ -2186,6 +2195,10 @@ func (u *UI) layoutWorking(gtx C, s *Session) D {
 			act = "Thinking"
 		case KAgent:
 			act = "Writing"
+		case KCompact:
+			if l.Status == "in_progress" {
+				act = "Compacting the conversation"
+			}
 		case KPerm:
 			if l.PermDone == "" {
 				act = "Waiting for your permission"
