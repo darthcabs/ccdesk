@@ -1,8 +1,9 @@
 package main
 
-// Accounts screen: add, rename, re-point and remove Claude accounts, and log in.
-// An account is just a Claude config folder (CLAUDE_CONFIG_DIR); removing one
-// only takes it out of ccdesk, never deletes the folder.
+// Accounts screen: add, rename, re-point and remove accounts, and log in.
+// A Claude account is just a Claude config folder (CLAUDE_CONFIG_DIR); an
+// Antigravity account is the agy CLI's login (one per machine). Removing one
+// only takes it out of ccdesk, never deletes anything.
 
 import (
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 type acctDraft struct {
 	acct       *Account // nil for an account added on this screen
+	agent      string   // agentClaude or agentAntigravity (chosen when adding)
 	name       widget.Editor
 	dir        widget.Editor
 	defaultDir widget.Editor
@@ -28,6 +30,7 @@ type acctDraft struct {
 	removed    bool
 
 	themeBtn, loginBtn, removeBtn widget.Clickable
+	claudeBtn, agyBtn             widget.Clickable // agent choice for a new account
 }
 
 type accountsScreen struct {
@@ -54,7 +57,7 @@ func (u *UI) openAccounts() {
 	sc.drafts = nil
 	sc.list.Axis = layout.Vertical
 	for _, a := range u.app.accounts {
-		d := &acctDraft{acct: a, theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background}
+		d := &acctDraft{acct: a, agent: a.Cfg.agent(), theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background}
 		d.name = newEditor(a.Cfg.Name)
 		d.dir = newEditor(a.Cfg.ConfigDir)
 		d.defaultDir = newEditor(a.Cfg.DefaultDir)
@@ -68,7 +71,7 @@ func (u *UI) addAccountDraft() {
 	for _, d := range sc.drafts {
 		used = append(used, AccountConfig{Theme: d.theme, Accent: firstNonEmpty(d.accent, accentPresets[0])})
 	}
-	d := &acctDraft{theme: suggestTheme(used)}
+	d := &acctDraft{agent: agentClaude, theme: suggestTheme(used)}
 	if isBuiltinTheme(d.theme) {
 		d.accent = suggestAccent(used)
 	}
@@ -89,13 +92,19 @@ func (u *UI) addAccountDraft() {
 func (d *acctDraft) config() AccountConfig {
 	c := AccountConfig{
 		Name:       strings.TrimSpace(d.name.Text()),
+		Agent:      d.agent,
 		ConfigDir:  strings.TrimSpace(d.dir.Text()),
 		DefaultDir: strings.TrimSpace(d.defaultDir.Text()),
 		Theme:      d.theme,
 		Accent:     d.accent,
 		Background: d.background,
 	}
-	if c.ConfigDir == "" && d.acct == nil {
+	if c.Agent == agentClaude {
+		c.Agent = "" // the default; keeps existing configs unchanged
+	}
+	if c.isAgy() {
+		c.ConfigDir = "" // agy keeps its login in the keyring
+	} else if c.ConfigDir == "" && d.acct == nil {
 		c.ConfigDir = "~/.claude-" + firstNonEmpty(slug(c.Name), "account")
 	}
 	// Claude's default folder must stay "unset": with CLAUDE_CONFIG_DIR set,
@@ -118,6 +127,7 @@ func (u *UI) saveAccounts() {
 	var cfgs []AccountConfig
 	names := map[string]bool{}
 	dirs := map[string]string{}
+	agy := ""
 	for _, d := range sc.drafts {
 		if d.removed {
 			continue
@@ -132,11 +142,19 @@ func (u *UI) saveAccounts() {
 			return
 		}
 		names[strings.ToLower(c.Name)] = true
-		if other, ok := dirs[c.claudeDir()]; ok {
-			sc.err = c.Name + " and " + other + " use the same Claude folder."
-			return
+		if c.isAgy() {
+			if agy != "" {
+				sc.err = c.Name + " and " + agy + " are both Antigravity accounts; agy has one login per computer."
+				return
+			}
+			agy = c.Name
+		} else {
+			if other, ok := dirs[c.claudeDir()]; ok {
+				sc.err = c.Name + " and " + other + " use the same Claude folder."
+				return
+			}
+			dirs[c.claudeDir()] = c.Name
 		}
-		dirs[c.claudeDir()] = c.Name
 		keep = append(keep, d)
 		cfgs = append(cfgs, c)
 	}
@@ -187,8 +205,10 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 		if a == nil {
 			a = &Account{}
 			start = append(start, a)
-			os.MkdirAll(c.claudeDir(), 0o700)
-		} else if a.Cfg.claudeDir() != c.claudeDir() {
+			if !c.isAgy() {
+				os.MkdirAll(c.claudeDir(), 0o700)
+			}
+		} else if !c.isAgy() && a.Cfg.claudeDir() != c.claudeDir() {
 			restart = append(restart, a)
 		}
 		a.Pal = paletteFor(*c)
@@ -204,6 +224,9 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 	for _, a := range start {
 		go func() {
 			app.startAccount(a)
+			if a.Cfg.isAgy() {
+				return // usually already signed in to agy; the status shows if not
+			}
 			// a brand-new folder has no login yet: open the login right away
 			if _, err := os.Stat(filepath.Join(a.Cfg.claudeDir(), ".credentials.json")); err != nil {
 				app.mu.Lock()
@@ -243,6 +266,15 @@ func (u *UI) layoutAccounts(gtx C) D {
 		}
 	}
 	for _, d := range sc.drafts {
+		if d.claudeBtn.Clicked(gtx) && d.acct == nil {
+			d.agent = agentClaude
+		}
+		if d.agyBtn.Clicked(gtx) && d.acct == nil {
+			d.agent = agentAntigravity
+			if d.name.Text() == "Work" || strings.HasPrefix(d.name.Text(), "Account ") {
+				d.name.SetText("Antigravity")
+			}
+		}
 		if d.removeBtn.Clicked(gtx) {
 			if d.removed || live > 1 {
 				d.removed = !d.removed
@@ -270,8 +302,9 @@ func (u *UI) layoutAccounts(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 4, Bottom: 12}.Layout(gtx, u.label(
-					"Each account is a Claude Code config folder with its own login and history. "+
-						"Removing an account only removes it from ccdesk; its folder is left alone.",
+					"Each Claude Code account is a config folder with its own login and history; "+
+						"an Antigravity account uses the agy CLI's login. "+
+						"Removing an account only removes it from ccdesk; nothing is deleted.",
 					u.size*0.8, u.p.Dim, false).Layout)
 			}),
 			layout.Rigid(func(gtx C) D {
@@ -327,14 +360,20 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 							)
 						}),
 						layout.Rigid(layout.Spacer{Height: 10}.Layout),
+						layout.Rigid(func(gtx C) D { return u.agentRow(gtx, d) }),
+						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(func(gtx C) D {
+							if d.agent == agentAntigravity {
+								return D{}
+							}
 							hint := "~/.claude (Claude's default)"
 							if d.acct == nil {
 								hint = "~/.claude-" + firstNonEmpty(slug(d.name.Text()), "account") + " (created for you)"
 							}
-							return u.labeledField(gtx, "Claude folder", &d.dir, hint)
+							return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+								return u.labeledField(gtx, "Claude folder", &d.dir, hint)
+							})
 						}),
-						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(func(gtx C) D {
 							return u.labeledField(gtx, "New sessions in", &d.defaultDir, "~")
 						}),
@@ -383,6 +422,39 @@ func (u *UI) acctStatus(d *acctDraft) string {
 		return "signed in · " + a.Plan
 	}
 	return "not signed in"
+}
+
+// agentRow shows the account's agent; a new account can switch between them.
+func (u *UI) agentRow(gtx C, d *acctDraft) D {
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Dp(150)
+			return u.label("Agent", u.size*0.8, u.p.Dim, true).Layout(gtx)
+		}),
+		layout.Rigid(func(gtx C) D {
+			if d.acct != nil {
+				name := "Claude Code"
+				if d.agent == agentAntigravity {
+					name = "Google Antigravity"
+				}
+				return u.label(name, u.size*0.9, u.p.Fg, false).Layout(gtx)
+			}
+			choice := func(b *widget.Clickable, txt string, on bool) layout.FlexChild {
+				return layout.Rigid(func(gtx C) D {
+					return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D {
+						if on {
+							return u.button(gtx, b, txt, u.p.Accent, u.p.OnAcc, false)
+						}
+						return u.button(gtx, b, txt, u.p.Side, u.p.Fg, true)
+					})
+				})
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				choice(&d.claudeBtn, "Claude Code", d.agent != agentAntigravity),
+				choice(&d.agyBtn, "Google Antigravity", d.agent == agentAntigravity),
+			)
+		}),
+	)
 }
 
 func (u *UI) labeledField(gtx C, label string, ed *widget.Editor, hint string) D {

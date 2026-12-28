@@ -97,5 +97,5 @@ func openResumeTerminal(a *Account, dir, claude, id string) error {
 	line("if errorlevel 1 pause")
 	line(`(goto) 2>nul & del "%~f0"`) // remove this batch file
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("ccdesk-resume-%d-%d.cmd", os.Getpid(), time.Now().UnixNano()))
-	return runBatch(a, path, b.String(), "Claude Code")
+	return runBatch(a, path, b.String(), strings.TrimSuffix(a.cliName(), " CLI"))
 }

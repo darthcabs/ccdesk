@@ -86,6 +86,10 @@ func (app *App) fetchQuotaLocked(a *Account, maxAge time.Duration) {
 		quotaDebug(a, "fetch skipped (client=%v fresh/fetching=%v)", c != nil, fresh)
 		return
 	}
+	if a.Cfg.isAgy() {
+		app.fetchAgyQuota(a)
+		return
+	}
 	a.quotaFetching = true
 	go func() {
 		var res struct {

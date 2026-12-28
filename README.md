@@ -111,6 +111,9 @@ permissions and history, exactly as they are in the terminal.
   On [Omarchy](https://omarchy.org) every installed Omarchy theme is available too, and
   "current" follows the system theme live.
 - **`/login` and `/logout`** work from inside the app.
+- **Google Antigravity too:** an account can drive Antigravity's `agy` CLI instead of Claude
+  Code, with its sessions, tool calls, permissions, Gemini model and thinking-level menus and
+  weekly usage ring in the same window.
 
 ### At home on Windows 11
 - Dark or light title bar matching the theme, Mica, rounded corners, the system accent color,
@@ -281,6 +284,21 @@ ccdesk creates the folder, connects, and opens the login.
 
 **Remove** only removes the account from ccdesk. The folder and its history stay where they are.
 
+### Google Antigravity accounts
+
+When adding an account, choose **Google Antigravity** instead of **Claude Code** to drive the
+[Antigravity CLI](https://antigravity.google) (`agy`, which must be installed and on `PATH`, or set
+`agy` in the config). ccdesk runs `agy acp`, agy's built-in ACP server, so conversations, tool
+calls, permissions, modes and the model and thinking-level menus work as they do for Claude.
+
+- **Login:** `/login` or **Log in** runs `agy login` in a terminal. agy keeps its login in the
+  system keyring, so there's no folder to choose and only one Antigravity account.
+- **Usage ring:** the weekly limit, read from `agy usage`.
+- **Rename and Remove from list** are kept by ccdesk (agy can't store them), in
+  `antigravity-<account>.json` next to the config. The conversation itself stays in agy.
+- **Open in Antigravity CLI** runs `agy --resume <id>`.
+- Claude-only features are off: prompt suggestions and the Claude plan label.
+
 With more than one account, the window takes on the active session's theme, every session in the
 sidebar carries its account's color, and the sidebar can be filtered by account.
 
@@ -320,6 +338,7 @@ prompt_font_size   = 0.0             # message box text size; 0 = font_size - 2
 ui_scale           = 0.0             # extra zoom; 0 or 1 = none
 scroll_speed       = 1.0             # trackpad scrolling multiplier; 1 = same distance as other apps
 connector          = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
+agy                = ""              # Antigravity CLI for antigravity accounts; "" = agy on PATH
 hidden_options     = ["Fast mode", "Agent"]  # session menus not to show under the message box
 prompt_suggestions = true            # show Claude's suggested next prompt
 show_thinking      = true            # stream Claude's thinking summaries
@@ -338,6 +357,12 @@ show_thinking      = true            # stream Claude's thinking summaries
   theme       = "auto"
   accent      = "#e8743b"
   default_dir = "~/work"
+
+[[account]]
+  name        = "Antigravity"
+  agent       = "antigravity"        # "" or "claude" (the default) | "antigravity"
+  theme       = "auto"
+  default_dir = "~/Projects"
 ```
 
 ## Troubleshooting
@@ -395,7 +420,8 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | File | Responsibility |
 |---|---|
 | `acp.go` | JSON-RPC client for the connector |
-| `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in Claude Code CLI |
+| `agents.go` | what differs for Antigravity accounts (`agy acp`, usage, login, rename/remove) |
+| `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |
 | `ui.go` | window layout: sidebar, conversation, message box, menus |
 | `richsel.go`, `markdown.go`, `richhtml.go` | Markdown parsing, selectable rich text, HTML copy |
@@ -410,7 +436,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
 `CCDESK_OPEN=<title>` (open a session at startup), `CCDESK_NEW=<account>`,
 `CCDESK_ACCOUNTS=1`, `CCDESK_PICKER=<account>`, `CCDESK_TESTMENU=open|reply`,
-`CCDESK_TESTCOPY=1`, `CCDESK_TESTQUOTA=1` (shows the usage details without hovering the ring), `CCDESK_TESTFIND=<text>` (starts with the find bar open on that text), `CCDESK_TESTLONG=<lines>` (adds a fake pasted log of that many lines to the opened session, to check that huge messages stay fast), `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
+`CCDESK_PROMPT=<text>` (with `CCDESK_NEW`, sends one prompt once connected), `CCDESK_TESTCOPY=1`, `CCDESK_TESTQUOTA=1` (shows the usage details without hovering the ring), `CCDESK_TESTFIND=<text>` (starts with the find bar open on that text), `CCDESK_TESTLONG=<lines>` (adds a fake pasted log of that many lines to the opened session, to check that huge messages stay fast), `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
 
 ## Limitations
 

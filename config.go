@@ -11,6 +11,9 @@ import (
 
 type AccountConfig struct {
 	Name string `toml:"name"`
+	// Agent is which agent the account drives: "" or "claude" (Claude Code via
+	// claude-agent-acp) or "antigravity" (Google Antigravity's `agy acp`).
+	Agent string `toml:"agent,omitempty"`
 	// ConfigDir is passed as CLAUDE_CONFIG_DIR. Empty = Claude's default (~/.claude).
 	ConfigDir string `toml:"config_dir"`
 	// Theme is "auto" (follow the system's light/dark setting), "light", "dark",
@@ -35,6 +38,8 @@ type Config struct {
 	// ScrollSpeed multiplies trackpad scrolling; 1 = the same distance as other apps.
 	ScrollSpeed float32 `toml:"scroll_speed"`
 	Connector   string  `toml:"connector"`
+	// Agy is the Antigravity CLI used by antigravity accounts; empty = agy on PATH.
+	Agy string `toml:"agy,omitempty"`
 	// HiddenOptions lists session settings (by name or id) not shown as dropdowns.
 	HiddenOptions []string `toml:"hidden_options"`
 	// PromptSuggestions shows Claude's predicted next prompt in the message box.

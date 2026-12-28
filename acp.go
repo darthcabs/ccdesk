@@ -1,7 +1,7 @@
 package main
 
 // Minimal JSON-RPC 2.0 client for the Agent Client Protocol (ACP) over stdio.
-// One Client = one connector process (claude-agent-acp) = one Claude account.
+// One Client = one connector process (claude-agent-acp or `agy acp`) = one account.
 
 import (
 	"bufio"
@@ -56,8 +56,8 @@ type ACPClient struct {
 	OnRequest func(method string, params json.RawMessage) (any, *rpcError)
 }
 
-func StartACP(bin string, env []string, logPath string) (*ACPClient, error) {
-	cmd := exec.Command(bin)
+func StartACP(bin string, args []string, env []string, logPath string) (*ACPClient, error) {
+	cmd := exec.Command(bin, args...)
 	cmd.Env = env
 	noConsole(cmd)
 	stdin, err := cmd.StdinPipe()

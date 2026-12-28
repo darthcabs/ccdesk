@@ -1,6 +1,6 @@
 package main
 
-// Right-click menu on sidebar sessions: Rename (inline), Open in Claude Code
+// Right-click menu on sidebar sessions: Rename (inline), Open in the agent's
 // CLI (cli.go) and Remove from list.
 
 import (
@@ -92,7 +92,7 @@ func (u *UI) layoutRowMenu(gtx C, r *SessionInfo) {
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			item(&u.rowMenuW.rename, "Rename"),
-			item(&u.rowMenuW.cli, "Open in Claude Code CLI"),
+			item(&u.rowMenuW.cli, "Open in "+r.Acct.cliName()),
 			item(&u.rowMenuW.remove, "Remove from list"),
 		)
 	})

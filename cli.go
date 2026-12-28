@@ -1,9 +1,10 @@
 package main
 
-// "Open in Claude Code CLI" (a session's right-click menu): opens a terminal in
-// the session's folder running `claude --resume <id>` for its account. Handy
-// because the CLI's own /resume list hides sessions started through the Agent
-// SDK, which is how ccdesk starts them.
+// "Open in Claude Code CLI" / "Open in Antigravity CLI" (a session's right-click
+// menu): opens a terminal in the session's folder running `claude --resume <id>`
+// (or `agy --resume <id>`) for its account. Handy because the Claude CLI's own
+// /resume list hides sessions started through the Agent SDK, which is how
+// ccdesk starts them.
 
 import (
 	"errors"
@@ -33,13 +34,13 @@ func (app *App) openInCLI(r *SessionInfo) {
 		app.setToast("The session's folder no longer exists: " + r.CWD)
 		return
 	}
-	claude, err := app.claudeBinary()
+	cli, err := app.cliBinary(r.Acct)
 	if err == nil {
-		err = openResumeTerminal(r.Acct, r.CWD, claude, r.ID)
+		err = openResumeTerminal(r.Acct, r.CWD, cli, r.ID)
 	}
 	if err != nil {
 		app.setToast("Could not open the terminal: " + err.Error())
 		return
 	}
-	app.setToast("Opened in Claude Code: " + r.Title)
+	app.setToast("Opened in " + r.Acct.cliName() + ": " + r.Title)
 }

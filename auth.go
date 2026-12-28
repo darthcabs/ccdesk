@@ -60,23 +60,29 @@ func (app *App) login(a *Account, methodID string, note func(text string, isErr 
 		note("A login for "+a.Cfg.Name+" is already open in a terminal.", false)
 		return
 	}
-	var m *AuthMethod
-	for i := range a.AuthMethods {
-		if a.AuthMethods[i].ID == methodID || (methodID == "claude-ai-login" && a.AuthMethods[i].ID == "claude-login") {
-			m = &a.AuthMethods[i]
-			break
+	var command string
+	var args []string
+	if a.Cfg.isAgy() {
+		// agy's ACP server offers no terminal command; `agy login` is its own sign-in.
+		bin, err := app.agyBinary()
+		if err != nil {
+			note(err.Error(), true)
+			return
+		}
+		command, args = bin, []string{"login"}
+	} else {
+		m := app.claudeAuthMethod(a, methodID)
+		if m == nil {
+			note("The connector didn't offer a login method ("+methodID+").", true)
+			return
+		}
+		command, args = m.Meta.TerminalAuth.Command, m.Meta.TerminalAuth.Args
+		if os.Getenv("CCDESK_DEBUG_LOGIN") != "" { // test: harmless command instead of a real login
+			args = []string{"--cli", "auth", "status"}
 		}
 	}
-	if m == nil || m.Meta.TerminalAuth == nil {
-		note("The connector didn't offer a login method ("+methodID+").", true)
-		return
-	}
-	args := m.Meta.TerminalAuth.Args
-	if os.Getenv("CCDESK_DEBUG_LOGIN") != "" { // test: harmless command instead of a real login
-		args = []string{"--cli", "auth", "status"}
-	}
 	marker := filepath.Join(os.TempDir(), fmt.Sprintf("ccdesk-login-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	if err := openLoginTerminal(a, m.Meta.TerminalAuth.Command, args, marker); err != nil {
+	if err := openLoginTerminal(a, command, args, marker); err != nil {
 		note("Could not open a terminal for login: "+err.Error(), true)
 		return
 	}
@@ -96,6 +102,19 @@ func (app *App) login(a *Account, methodID string, note func(text string, isErr 
 		app.mu.Unlock()
 		app.reconnect(a, "Reconnected the "+a.Cfg.Name+" account.")
 	}()
+}
+
+// claudeAuthMethod picks the connector's terminal login command for methodID.
+func (app *App) claudeAuthMethod(a *Account, methodID string) *AuthMethod {
+	for i := range a.AuthMethods {
+		m := &a.AuthMethods[i]
+		if m.ID == methodID || (methodID == "claude-ai-login" && m.ID == "claude-login") {
+			if m.Meta.TerminalAuth != nil {
+				return m
+			}
+		}
+	}
+	return nil
 }
 
 func (app *App) logout(s *Session) {
@@ -169,6 +188,9 @@ func watchLogins(app *App) {
 		var due []*Account
 		app.mu.Lock()
 		for _, a := range app.accounts {
+			if a.Cfg.isAgy() {
+				continue // credentials live in the keyring; /login reconnects itself
+			}
 			var mt time.Time
 			if st, err := os.Stat(filepath.Join(a.Cfg.claudeDir(), ".credentials.json")); err == nil {
 				mt = st.ModTime()

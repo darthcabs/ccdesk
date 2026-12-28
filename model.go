@@ -634,7 +634,11 @@ func (app *App) startAccount(a *Account) {
 	logDir := cacheDir()
 	os.MkdirAll(logDir, 0o755)
 	a.env = env
-	c, err := StartACP(connectorPath(app.cfg.Connector), env, filepath.Join(logDir, strings.ToLower(a.Cfg.Name)+".log"))
+	bin, args, err := app.connectorCommand(a)
+	var c *ACPClient
+	if err == nil {
+		c, err = StartACP(bin, args, env, filepath.Join(logDir, strings.ToLower(a.Cfg.Name)+".log"))
+	}
 	if err != nil {
 		app.mu.Lock()
 		a.Status = "connector failed: " + err.Error()
@@ -648,21 +652,24 @@ func (app *App) startAccount(a *Account) {
 	var initRes struct {
 		AuthMethods []AuthMethod `json:"authMethods"`
 	}
+	caps := map[string]any{
+		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
+		"terminal": false,
+	}
+	if !a.Cfg.isAgy() {
+		// The connector only forwards prompt suggestions to clients using its
+		// JetBrains "air" extension. Side effect: command output arrives fenced.
+		// terminal-auth: the connector returns the exact login commands, which
+		// ccdesk runs in a terminal for /login.
+		caps["_meta"] = map[string]any{
+			"jetbrains":     map[string]any{"air": map[string]any{"version": 1, "capabilities": []string{}}},
+			"terminal-auth": true,
+		}
+	}
 	err = c.Call("initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientCapabilities": map[string]any{
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-			// The connector only forwards prompt suggestions to clients using its
-			// JetBrains "air" extension. Side effect: command output arrives fenced.
-			// terminal-auth: the connector returns the exact login commands, which
-			// ccdesk runs in a terminal for /login.
-			"_meta": map[string]any{
-				"jetbrains":     map[string]any{"air": map[string]any{"version": 1, "capabilities": []string{}}},
-				"terminal-auth": true,
-			},
-		},
-		"clientInfo": map[string]any{"name": "ccdesk", "version": "0.1"},
+		"protocolVersion":    1,
+		"clientCapabilities": caps,
+		"clientInfo":         map[string]any{"name": "ccdesk", "version": firstNonEmpty(version, "dev")},
 	}, &initRes)
 	app.mu.Lock()
 	if err != nil {
@@ -719,6 +726,9 @@ func (app *App) refreshSessions(a *Account) {
 		if cursor == "" {
 			break
 		}
+	}
+	if a.Cfg.isAgy() {
+		all = applyAgyState(a, all)
 	}
 	app.mu.Lock()
 	// keep click state for existing rows
@@ -999,7 +1009,7 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 		}
 		title := s.Title
 		app.mu.Unlock()
-		app.notifyUser(a.Cfg.Name+": Claude finished", title)
+		app.notifyUser(a.Cfg.Name+": "+a.agentName()+" finished", title)
 		// Each turn uses some of the limits, and only now is the session's Claude
 		// process free to answer the usage lookup (it can't while it works).
 		app.fetchQuota(a, 0)
@@ -1107,7 +1117,7 @@ func firstN(s string, n int) string {
 // generates prompt suggestions in SDK mode when this variable is set, and the
 // connector doesn't forward its own environment for it, so we pass the full env.
 func (app *App) sessionMeta(a *Account) map[string]any {
-	if !app.cfg.suggestionsOn() {
+	if a.Cfg.isAgy() || !app.cfg.suggestionsOn() {
 		return nil
 	}
 	env := map[string]string{}
@@ -1159,7 +1169,13 @@ func (app *App) removeSessionByID(a *Account, id string) {
 	}
 	delete(app.sessions, skey(a, id))
 	go func() {
-		if err := a.client.Call("session/delete", map[string]any{"sessionId": id}, nil); err != nil {
+		var err error
+		if a.Cfg.isAgy() {
+			err = agyHide(a, id) // agy has no session/delete
+		} else {
+			err = a.client.Call("session/delete", map[string]any{"sessionId": id}, nil)
+		}
+		if err != nil {
 			app.mu.Lock()
 			app.setToast("Could not remove the session: " + err.Error())
 			app.mu.Unlock()
@@ -1186,7 +1202,12 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 		var res struct {
 			Title string `json:"title"`
 		}
-		err := a.client.Call("session/set_title", map[string]any{"sessionId": id, "title": title}, &res)
+		var err error
+		if a.Cfg.isAgy() {
+			err = agyRename(a, id, title) // agy has no session/set_title
+		} else {
+			err = a.client.Call("session/set_title", map[string]any{"sessionId": id, "title": title}, &res)
+		}
 		app.mu.Lock()
 		if err != nil {
 			info.Title = old

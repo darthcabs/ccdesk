@@ -32,10 +32,11 @@ type (
 )
 
 type UI struct {
-	app    *App
-	shaper *text.Shaper
-	th     *material.Theme
-	p      Palette // palette of the active account (set every frame)
+	testPromptSent bool // CCDESK_PROMPT was sent
+	app            *App
+	shaper         *text.Shaper
+	th             *material.Theme
+	p              Palette // palette of the active account (set every frame)
 
 	sans, mono font.Typeface
 	size       float32
@@ -1401,6 +1402,13 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 	if u.sendBtn.Clicked(gtx) {
 		submit = true
 	}
+	// test: CCDESK_PROMPT=<text> sends one prompt from the first new-session draft
+	// (pair with CCDESK_NEW=<account>) once the account is connected.
+	if t := os.Getenv("CCDESK_PROMPT"); t != "" && !u.testPromptSent && s.ID == "" && s.Acct.Ready {
+		u.testPromptSent = true
+		u.editor.SetText(t)
+		submit = true
+	}
 	if u.stopBtn.Clicked(gtx) {
 		app.cancel(s)
 	}
@@ -1502,11 +1510,11 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 							return layout.Inset{Top: 10, Bottom: 10, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
 								gtx.Constraints.Min.X = gtx.Constraints.Max.X
 								gtx.Constraints.Max.Y = gtx.Dp(260)
-								hint := u.withAcct("Message Claude (%s)", "Message Claude", s.Acct) + " — Enter to send, Shift+Enter for a new line, Ctrl+V pastes images"
+								hint := u.withAcct("Message "+s.Acct.agentName()+" (%s)", "Message "+s.Acct.agentName(), s.Acct) + " — Enter to send, Shift+Enter for a new line, Ctrl+V pastes images"
 								if !s.Acct.Ready {
 									hint = "Connecting to " + s.Acct.Cfg.Name + " account…"
 								} else if s.Busy && s.ID != "" {
-									hint = "Claude is working — type to add to the current task, Esc to stop"
+									hint = s.Acct.agentName() + " is working — type to add to the current task, Esc to stop"
 								} else if s.Suggestion != "" && !s.Busy {
 									hint = s.Suggestion + "   →"
 								}
@@ -2318,7 +2326,7 @@ func (u *UI) layoutMissingDir(gtx C, it *Item) D {
 						return l.Layout(gtx)
 					})
 				}),
-				layout.Rigid(u.label("Claude Code can only open a session inside its folder. Recreate the folder (empty) to open "+
+				layout.Rigid(u.label("A session can only be opened inside its folder. Recreate the folder (empty) to open "+
 					"and continue the conversation, or remove the session from the list. Removing keeps its file on disk.",
 					u.size*0.82, u.p.Dim, false).Layout),
 				layout.Rigid(func(gtx C) D {
