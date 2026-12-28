@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 )
@@ -152,7 +154,7 @@ func detectAccounts() []AccountConfig {
 		if suffix == "" || shortenHome(m) == main.ConfigDir {
 			continue
 		}
-		name := strings.ToUpper(suffix[:1]) + suffix[1:]
+		name := capitalize(suffix)
 		ac := AccountConfig{Name: name, ConfigDir: shortenHome(m), Theme: suggestTheme(accts), DefaultDir: "~"}
 		if isBuiltinTheme(ac.Theme) {
 			ac.Accent = suggestAccent(append(accts, AccountConfig{Accent: accentPresets[0]}))
@@ -280,7 +282,15 @@ func saveConfig(c Config) error {
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}
-	return os.WriteFile(p, buf.Bytes(), 0o644)
+	return os.WriteFile(p, buf.Bytes(), 0o644) // in place: the file may be a symlink into someone's dotfiles
+}
+
+func capitalize(s string) string {
+	r, sz := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError && sz == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[sz:]
 }
 
 func (c Config) suggestionsOn() bool { return c.PromptSuggestions == nil || *c.PromptSuggestions }

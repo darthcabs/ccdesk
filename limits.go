@@ -86,8 +86,7 @@ func rateLimitText(err error, now time.Time) (string, bool) {
 		if !ok || t == rl.Type || w.Status == "rejected" {
 			continue
 		}
-		name := limitName(t)
-		fmt.Fprintf(&b, " %s%s: %d%% used.", strings.ToUpper(name[:1]), name[1:], int(math.Round(w.Utilization*100)))
+		fmt.Fprintf(&b, " %s: %d%% used.", capitalize(limitName(t)), int(math.Round(w.Utilization*100)))
 	}
 	if rl.OverageStatus == "rejected" && rl.OverageDisabledReason == "out_of_credits" {
 		b.WriteString(" Extra usage is out of credits.")

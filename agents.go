@@ -231,9 +231,10 @@ func (app *App) fetchAgyQuota(a *Account) {
 	}
 	a.quotaFetching = true
 	c := a.client
+	env := a.env
 	go func() {
 		cmd := exec.Command(bin, "usage", "--json")
-		cmd.Env = a.env
+		cmd.Env = env
 		noConsole(cmd)
 		out, err := cmd.Output()
 		var pools []QuotaPool

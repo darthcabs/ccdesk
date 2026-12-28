@@ -92,8 +92,11 @@ func (app *App) agyDropEmpty(a *Account, id string) {
 		return
 	}
 	time.Sleep(time.Second) // let agy finish writing it
+	app.mu.Lock()
+	env := a.env
+	app.mu.Unlock()
 	cmd := exec.Command(bin, "conversations", "clean", "--yes", id)
-	cmd.Env = a.env
+	cmd.Env = env
 	noConsole(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("%s: removing the settings session: %v: %s", a.Cfg.Name, err, out)

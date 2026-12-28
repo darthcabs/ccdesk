@@ -715,7 +715,6 @@ func (u *UI) layoutWelcome(gtx C) D {
 // Session view
 
 func (u *UI) layoutSession(gtx C, s *Session) D {
-	app := u.app
 	a := s.Acct
 	if a.themeBtn.Clicked(gtx) {
 		u.openPicker(a)
@@ -727,7 +726,6 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 		u.lastActive = s
 		gtx.Execute(key.FocusCmd{Tag: &u.editor})
 	}
-	_ = app
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D { return u.layoutHeader(gtx, s) }),
 		layout.Flexed(1, func(gtx C) D { return u.layoutTranscript(gtx, s) }),
@@ -1387,8 +1385,13 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 				u.slashIdx = (u.slashIdx + 1) % len(matches)
 			case key.NameTab, key.NameReturn:
 				u.completeSlash(matches[u.slashIdx])
+				matches = nil
 			case key.NameEscape:
 				u.slashHidden = u.editor.Text()
+				matches = nil
+			}
+			if matches == nil {
+				break
 			}
 		}
 	}
@@ -1547,6 +1550,7 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 				}),
 				layout.Rigid(func(gtx C) D {
 					// slash popup, anchored to the top of the editor (drawn on top of everything)
+					// matched again: the editor has taken this frame's typing since
 					u.layoutSlashPopup(gtx, u.slashMatches(s))
 					u.layoutAtPopup(gtx, u.atCur)
 					return D{}
@@ -2008,34 +2012,6 @@ func (u *UI) layoutConfigMenus(gtx C, s *Session) D {
 	return wrapRow(gtx, gtx.Dp(8), gtx.Dp(6), kids)
 }
 
-// wrapRow lays out widgets left to right, starting a new line when the next
-// one doesn't fit in the available width.
-func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget) D {
-	max := gtx.Constraints.Max.X
-	x, y, lineH, w := 0, 0, 0, 0
-	for _, k := range kids {
-		g := gtx
-		g.Constraints.Min = image.Point{}
-		m := op.Record(gtx.Ops)
-		d := k(g)
-		call := m.Stop()
-		if x > 0 && x+d.Size.X > max {
-			x, y, lineH = 0, y+lineH+vgap, 0
-		}
-		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		off.Pop()
-		x += d.Size.X + hgap
-		if x-hgap > w {
-			w = x - hgap
-		}
-		if d.Size.Y > lineH {
-			lineH = d.Size.Y
-		}
-	}
-	return D{Size: image.Pt(w, y+lineH)}
-}
-
 func (u *UI) optionHidden(o *ConfigOption) bool {
 	for _, h := range u.app.cfg.HiddenOptions {
 		if strings.EqualFold(h, o.ID) || strings.EqualFold(h, o.Name) {
@@ -2372,19 +2348,12 @@ func (u *UI) recallKeys(gtx C, s *Session) {
 	if u.editor.Len() != 0 && !unedited {
 		return
 	}
-	var mine []*Item
-	for _, it := range s.Items {
-		if it.Kind == KUser && (strings.TrimSpace(it.Text) != "" || len(it.Imgs) > 0) {
-			mine = append(mine, it)
-		}
-	}
-	if len(mine) == 0 {
-		return
-	}
 	filters := []event.Filter{key.Filter{Focus: &u.editor, Name: key.NameUpArrow}}
 	if unedited {
 		filters = append(filters, key.Filter{Focus: &u.editor, Name: key.NameDownArrow})
 	}
+	var mine []*Item
+	built := false
 	for {
 		ev, ok := gtx.Event(filters...)
 		if !ok {
@@ -2392,6 +2361,17 @@ func (u *UI) recallKeys(gtx C, s *Session) {
 		}
 		e, ok := ev.(key.Event)
 		if !ok || e.State != key.Press {
+			continue
+		}
+		if !built {
+			built = true
+			for _, it := range s.Items {
+				if it.Kind == KUser && (strings.TrimSpace(it.Text) != "" || len(it.Imgs) > 0) {
+					mine = append(mine, it)
+				}
+			}
+		}
+		if len(mine) == 0 {
 			continue
 		}
 		idx := u.recallIdx

@@ -126,9 +126,14 @@ func (app *App) claudeAuthMethod(a *Account, methodID string) *AuthMethod {
 
 func (app *App) logout(s *Session) {
 	a := s.Acct
+	c := a.client
+	if c == nil {
+		s.add(&Item{Kind: KError, Text: "Not connected to " + a.Cfg.Name + "."})
+		return
+	}
 	s.add(&Item{Kind: KNotice, Text: "Logging out of the " + a.Cfg.Name + " account…"})
 	go func() {
-		err := a.client.Call("auth/logout", map[string]any{}, nil)
+		err := c.Call("auth/logout", map[string]any{}, nil)
 		app.mu.Lock()
 		if err != nil {
 			s.add(&Item{Kind: KError, Text: "Logout failed: " + err.Error()})

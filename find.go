@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -81,7 +82,7 @@ func findIn(text, q []rune) [][2]int {
 	t, p := lower(text), lower(q)
 	var out [][2]int
 	for i := 0; i+len(p) <= len(t); {
-		if string(t[i:i+len(p)]) == string(p) {
+		if slices.Equal(t[i:i+len(p)], p) {
 			out = append(out, [2]int{i, i + len(p)})
 			i += len(p)
 			continue
@@ -175,6 +176,13 @@ func (u *UI) updateFind(s *Session) {
 	}
 	f.query, f.sess, f.items, f.sig = q, s, len(s.Items), sig
 	f.matches = f.matches[:0]
+	f.cur = 0
+	if q == "" {
+		if queryChanged {
+			u.showMatch(s)
+		}
+		return
+	}
 	qr := []rune(q)
 	for i, it := range s.Items {
 		src, raw, ok := findText(it)
@@ -186,7 +194,6 @@ func (u *UI) updateFind(s *Session) {
 			f.matches = append(f.matches, findMatch{item: i, start: m[0], end: m[1]})
 		}
 	}
-	f.cur = 0
 	switch {
 	case keep != nil:
 		for i, m := range f.matches {

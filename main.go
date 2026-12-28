@@ -72,10 +72,16 @@ func main() {
 		if err := run(w, a, scale); err != nil {
 			log.Println(err)
 		}
+		a.mu.Lock()
+		var clients []*ACPClient
 		for _, acct := range a.accounts {
 			if acct.client != nil {
-				acct.client.Close()
+				clients = append(clients, acct.client)
 			}
+		}
+		a.mu.Unlock()
+		for _, c := range clients {
+			c.Close()
 		}
 		platformExit()
 		os.Exit(0)
@@ -83,7 +89,6 @@ func main() {
 	app.Main()
 }
 
-// watchTheme reloads palettes that follow the current Omarchy theme when it changes.
 // watchTheme reloads palettes that follow the system: Omarchy's current theme
 // ("current") or the desktop light/dark setting ("auto").
 func watchTheme(a *App) {
@@ -108,14 +113,16 @@ func watchTheme(a *App) {
 		}
 		a.mu.Unlock()
 		darkChanged := false
+		dark := lastDark
 		if usesAuto {
-			if d := systemDark(); d != lastDark {
-				lastDark, darkChanged = d, true
+			dark = systemDark()
+			if dark != lastDark {
+				lastDark, darkChanged = dark, true
 			}
 		}
 		// The Windows accent color tints every built-in theme without its own accent.
 		accentChanged := false
-		if acc, _ := systemAccent(systemDark()); acc != lastAccent {
+		if acc, ok := systemAccent(dark); ok && acc != lastAccent {
 			lastAccent, accentChanged = acc, true
 		}
 		if !omarchyChanged && !darkChanged && !accentChanged {

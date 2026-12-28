@@ -46,7 +46,6 @@ type ACPClient struct {
 	pmu     sync.Mutex
 	pending map[int64]chan rpcMsg
 	closed  chan struct{}
-	exitErr error
 	// killTree ends the connector and its children (Windows; nil elsewhere).
 	killTree func()
 
@@ -71,9 +70,12 @@ func StartACP(bin string, args []string, env []string, logPath string) (*ACPClie
 	if logPath != "" {
 		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
 			cmd.Stderr = f
+			defer f.Close()
 		}
 	}
 	if err := cmd.Start(); err != nil {
+		stdin.Close()
+		stdout.Close()
 		return nil, err
 	}
 	c := &ACPClient{cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMsg{}, closed: make(chan struct{}), killTree: adoptChild(cmd)}
@@ -95,7 +97,7 @@ func (c *ACPClient) readLoop(r io.Reader) {
 			break
 		}
 	}
-	c.exitErr = c.cmd.Wait()
+	_ = c.cmd.Wait()
 	close(c.closed)
 	c.pmu.Lock()
 	for id, ch := range c.pending {
@@ -166,6 +168,9 @@ func (c *ACPClient) Call(method string, params any, out any) error {
 	c.pending[id] = ch
 	c.pmu.Unlock()
 	if err := c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		c.pmu.Lock()
+		delete(c.pending, id)
+		c.pmu.Unlock()
 		return err
 	}
 	m, ok := <-ch

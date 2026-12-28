@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -18,7 +19,6 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
-	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -396,18 +396,25 @@ func newRBlock(kind mdKind, level int, marker string, spans []rspan) *rblock {
 		sb.WriteString(s.Text)
 	}
 	b.plain = []rune(sb.String())
-	b.sig = string(rune('a'+int(kind))) + marker + "|" + sb.String()
+	var sig strings.Builder
+	sig.WriteRune('a' + rune(kind))
+	sig.WriteString(marker)
 	for _, s := range spans {
+		sig.WriteByte('|')
 		if s.Bold {
-			b.sig += "B"
+			sig.WriteByte('B')
 		}
 		if s.Italic {
-			b.sig += "I"
+			sig.WriteByte('I')
 		}
 		if s.Code {
-			b.sig += "C"
+			sig.WriteByte('C')
 		}
+		sig.WriteString(strconv.Itoa(len(s.Text)))
+		sig.WriteByte(':')
+		sig.WriteString(s.Text)
 	}
+	b.sig = sig.String()
 	return b
 }
 
@@ -776,5 +783,3 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 	}
 	return D{Size: size}
 }
-
-var _ = layout.Dimensions{}

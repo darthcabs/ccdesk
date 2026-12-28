@@ -207,8 +207,7 @@ func money(v float64, unit string) string {
 func meterLine(m QuotaMeter, now time.Time) string {
 	label := m.Label
 	if label == "" {
-		label = limitName(m.MeterID)
-		label = strings.ToUpper(label[:1]) + label[1:]
+		label = capitalize(limitName(m.MeterID))
 	}
 	var b strings.Builder
 	b.WriteString(label)

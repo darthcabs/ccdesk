@@ -18,8 +18,8 @@ func openLoginTerminal(a *Account, command string, args []string, marker string)
 		words = append(words, shQuote(arg))
 	}
 	cmd := strings.Join(words, " ")
-	script := fmt.Sprintf(`printf '\033[1mccdesk: logging in to the %s account\033[0m\n\n'; %s; st=$?; echo; if [ $st -eq 0 ]; then echo "Done. You can close this window (Enter)."; else echo "Login failed (exit $st). Press Enter to close."; fi; touch %s; read _`,
-		a.Cfg.Name, cmd, shQuote(marker))
+	script := fmt.Sprintf(`printf '\033[1mccdesk: logging in to the %%s account\033[0m\n\n' %s; %s; st=$?; echo; if [ $st -eq 0 ]; then echo "Done. You can close this window (Enter)."; else echo "Login failed (exit $st). Press Enter to close."; fi; touch %s; read _`,
+		shQuote(a.Cfg.Name), cmd, shQuote(marker))
 	return runInTerminal(a, script)
 }
 

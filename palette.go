@@ -135,7 +135,7 @@ var backgroundPresets = []string{"#0b0b0e", "#1a1b26", "#1e1e2e", "#282a36", "#f
 func withAccent(p Palette, acc color.NRGBA) Palette {
 	p.Accent = acc
 	p.OnAcc = onColor(acc)
-	if isBuiltinTheme(p.Name) || p.Name == "light" || p.Name == "dark" {
+	if isBuiltinTheme(p.Name) {
 		p.Sel = mix(p.Bg, acc, 0.2)
 	}
 	return p

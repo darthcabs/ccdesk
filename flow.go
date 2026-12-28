@@ -13,23 +13,29 @@ import (
 // flow lays widgets out left to right at their natural size, wrapping whole
 // widgets onto a new row when the next one doesn't fit.
 func flow(gtx C, gap int, items []layout.Widget) D {
+	return wrapRow(gtx, gap, gap, items)
+}
+
+// wrapRow lays out widgets left to right, starting a new line when the next
+// one doesn't fit in the available width.
+func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget) D {
 	maxW := gtx.Constraints.Max.X
-	x, y, rowH, w := 0, 0, 0, 0
-	for _, it := range items {
+	x, y, lineH, w := 0, 0, 0, 0
+	for _, k := range kids {
 		g := gtx
 		g.Constraints.Min = image.Point{}
 		m := op.Record(gtx.Ops)
-		d := it(g)
+		d := k(g)
 		call := m.Stop()
 		if x > 0 && x+d.Size.X > maxW {
-			x, y, rowH = 0, y+rowH+gap, 0
+			x, y, lineH = 0, y+lineH+vgap, 0
 		}
 		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 		call.Add(gtx.Ops)
 		off.Pop()
-		w = max(w, x+d.Size.X)
-		x += d.Size.X + gap
-		rowH = max(rowH, d.Size.Y)
+		x += d.Size.X + hgap
+		w = max(w, x-hgap)
+		lineH = max(lineH, d.Size.Y)
 	}
-	return D{Size: image.Pt(w, y+rowH)}
+	return D{Size: image.Pt(w, y+lineH)}
 }

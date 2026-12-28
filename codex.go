@@ -71,13 +71,18 @@ func tidyCodexPools(pools []QuotaPool) {
 // until the turn ends, where Claude and Antigravity take it in. If no turn can
 // take it any more, it's sent as a normal prompt.
 func (app *App) steer(s *Session, blocks []map[string]any) {
-	var res struct {
-		Outcome string `json:"outcome"`
-	}
-	err := s.Acct.client.Call("_session/steering", map[string]any{"sessionId": s.ID, "prompt": blocks,
-		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}}}, &res)
-	if err == nil && res.Outcome == "injected" {
-		return
+	app.mu.Lock()
+	c := s.Acct.client
+	app.mu.Unlock()
+	if c != nil {
+		var res struct {
+			Outcome string `json:"outcome"`
+		}
+		err := c.Call("_session/steering", map[string]any{"sessionId": s.ID, "prompt": blocks,
+			"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}}}, &res)
+		if err == nil && res.Outcome == "injected" {
+			return
+		}
 	}
 	app.mu.Lock()
 	app.startPrompt(s, blocks)

@@ -119,3 +119,13 @@ func TestSameTextColor(t *testing.T) {
 		}
 	}
 }
+
+// Moving bold within the same text must not reuse the old block.
+func TestMovedFormatting(t *testing.T) {
+	var m msgText
+	m.setSource("a**b**", false)
+	m.setSource("**a**b", false)
+	if !m.blocks[0].Spans[0].Bold {
+		t.Error("the old formatting was kept")
+	}
+}

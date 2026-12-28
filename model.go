@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	_ "golang.org/x/image/webp"
@@ -241,7 +242,7 @@ type Session struct {
 
 func newSession(a *Account, id, cwd, title string) *Session {
 	s := &Session{Acct: a, ID: id, CWD: cwd, Title: title, byTool: map[string]*Item{}, follow: true}
-	s.list.Axis = 1 // vertical
+	s.list.Axis = layout.Vertical
 	s.list.ScrollToEnd = true
 	return s
 }
@@ -541,9 +542,11 @@ func lineDiff(a, b string) string {
 		return sb.String()
 	}
 	n, m := len(al), len(bl)
+	stride := m + 1
+	flat := make([]int32, (n+1)*stride)
 	dp := make([][]int32, n+1)
 	for i := range dp {
-		dp[i] = make([]int32, m+1)
+		dp[i] = flat[i*stride : (i+1)*stride]
 	}
 	for i := n - 1; i >= 0; i-- {
 		for j := m - 1; j >= 0; j-- {
@@ -618,7 +621,7 @@ type App struct {
 	mu       sync.Mutex
 	cfg      Config
 	accounts []*Account
-	sessions map[string]*Session // open sessions by "acctIdx/id"
+	sessions map[string]*Session // open sessions keyed by skey (account pointer + id)
 	active   *Session
 	// account used for the "new session" draft when no session is active
 	draftAcct  *Account
@@ -682,11 +685,14 @@ func (app *App) startAccount(a *Account) {
 	}
 	logDir := cacheDir()
 	os.MkdirAll(logDir, 0o755)
+	app.mu.Lock()
 	a.env = env
+	app.mu.Unlock()
 	bin, args, err := app.connectorCommand(a)
 	var c *ACPClient
 	if err == nil {
-		c, err = StartACP(bin, args, env, filepath.Join(logDir, strings.ToLower(a.Cfg.Name)+".log"))
+		logName := firstNonEmpty(slug(a.Cfg.Name), "account") + ".log"
+		c, err = StartACP(bin, args, env, filepath.Join(logDir, logName))
 	}
 	if err != nil {
 		app.mu.Lock()
@@ -697,7 +703,9 @@ func (app *App) startAccount(a *Account) {
 	}
 	c.OnNotify = func(method string, params json.RawMessage) { app.onNotify(a, method, params) }
 	c.OnRequest = func(method string, params json.RawMessage) (any, *rpcError) { return app.onRequest(a, method, params) }
+	app.mu.Lock()
 	a.client = c
+	app.mu.Unlock()
 	var initRes struct {
 		AuthMethods []AuthMethod `json:"authMethods"`
 	}
@@ -740,7 +748,10 @@ func (app *App) startAccount(a *Account) {
 }
 
 func (app *App) refreshSessions(a *Account) {
-	if a.client == nil {
+	app.mu.Lock()
+	c := a.client
+	app.mu.Unlock()
+	if c == nil {
 		return
 	}
 	var all []*SessionInfo
@@ -759,7 +770,7 @@ func (app *App) refreshSessions(a *Account) {
 			} `json:"sessions"`
 			NextCursor string `json:"nextCursor"`
 		}
-		if err := a.client.Call("session/list", params, &res); err != nil {
+		if err := c.Call("session/list", params, &res); err != nil {
 			app.mu.Lock()
 			a.Status = "listing failed: " + err.Error()
 			app.mu.Unlock()
@@ -915,6 +926,11 @@ func (app *App) openSession(info *SessionInfo) {
 		s.add(&Item{Kind: KMissingDir, Text: info.CWD})
 		return
 	}
+	c := a.client
+	if c == nil {
+		s.add(&Item{Kind: KError, Text: "Not connected to " + app.who(a) + "."})
+		return
+	}
 	s.Loading = true
 	go func() {
 		var res struct {
@@ -924,7 +940,7 @@ func (app *App) openSession(info *SessionInfo) {
 			} `json:"modes"`
 			ConfigOptions []ConfigOption `json:"configOptions"`
 		}
-		err := a.client.Call("session/load", map[string]any{"sessionId": info.ID, "cwd": info.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
+		err := c.Call("session/load", map[string]any{"sessionId": info.ID, "cwd": info.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
 		if err == nil {
 			app.fetchQuota(a, 30*time.Second) // usage can only be read once a session runs
 		}
@@ -992,6 +1008,15 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 		go app.tickWhileBusy(s)
 	}
 	a := s.Acct
+	c := a.client
+	if c == nil {
+		s.inFlight--
+		if s.inFlight == 0 {
+			s.Busy = false
+		}
+		s.add(&Item{Kind: KError, Text: "Not connected to " + app.who(a) + "."})
+		return
+	}
 	go func() {
 		if s.ID == "" {
 			var res struct {
@@ -1002,7 +1027,7 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 				} `json:"modes"`
 				ConfigOptions []ConfigOption `json:"configOptions"`
 			}
-			err := a.client.Call("session/new", map[string]any{"cwd": s.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
+			err := c.Call("session/new", map[string]any{"cwd": s.CWD, "mcpServers": []any{}, "_meta": app.sessionMeta(a)}, &res)
 			if err == nil {
 				app.fetchQuota(a, 30*time.Second)
 			}
@@ -1037,7 +1062,7 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 		var res struct {
 			StopReason string `json:"stopReason"`
 		}
-		err := a.client.Call("session/prompt", map[string]any{"sessionId": s.ID, "prompt": blocks}, &res)
+		err := c.Call("session/prompt", map[string]any{"sessionId": s.ID, "prompt": blocks}, &res)
 		app.mu.Lock()
 		s.inFlight--
 		if s.inFlight > 0 { // a later message took over this turn; it reports the end
@@ -1088,10 +1113,11 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 }
 
 func (app *App) cancel(s *Session) {
-	if s.ID == "" || !s.Busy {
+	c := s.Acct.client
+	if s.ID == "" || !s.Busy || c == nil {
 		return
 	}
-	go s.Acct.client.Notify("session/cancel", map[string]any{"sessionId": s.ID})
+	go c.Notify("session/cancel", map[string]any{"sessionId": s.ID})
 }
 
 // setConfig changes a session option (model, mode, ...). For drafts it is remembered
@@ -1116,10 +1142,16 @@ func (app *App) setConfig(s *Session, id, value string) {
 }
 
 func (app *App) setConfigSync(s *Session, id, value string) {
+	app.mu.Lock()
+	c := s.Acct.client
+	app.mu.Unlock()
+	if c == nil {
+		return
+	}
 	var res struct {
 		ConfigOptions []ConfigOption `json:"configOptions"`
 	}
-	err := s.Acct.client.Call("session/set_config_option", map[string]any{"sessionId": s.ID, "configId": id, "value": value}, &res)
+	err := c.Call("session/set_config_option", map[string]any{"sessionId": s.ID, "configId": id, "value": value}, &res)
 	app.mu.Lock()
 	if err != nil {
 		s.add(&Item{Kind: KError, Text: "Could not change " + id + ": " + err.Error()})
@@ -1131,12 +1163,13 @@ func (app *App) setConfigSync(s *Session, id, value string) {
 }
 
 func (app *App) setMode(s *Session, id string) {
-	if s.ID == "" {
+	c := s.Acct.client
+	if s.ID == "" || c == nil {
 		return
 	}
 	s.ModeID = id
 	go func() {
-		if err := s.Acct.client.Call("session/set_mode", map[string]any{"sessionId": s.ID, "modeId": id}, nil); err != nil {
+		if err := c.Call("session/set_mode", map[string]any{"sessionId": s.ID, "modeId": id}, nil); err != nil {
 			app.mu.Lock()
 			s.add(&Item{Kind: KError, Text: "Could not change mode: " + err.Error()})
 			app.mu.Unlock()
@@ -1227,12 +1260,15 @@ func (app *App) removeSessionByID(a *Account, id string) {
 		app.active = nil
 	}
 	delete(app.sessions, skey(a, id))
+	c := a.client
 	go func() {
 		var err error
 		if a.Cfg.isAgy() {
 			err = agyHide(a, id) // agy has no session/delete
+		} else if c != nil {
+			err = c.Call("session/delete", map[string]any{"sessionId": id}, nil)
 		} else {
-			err = a.client.Call("session/delete", map[string]any{"sessionId": id}, nil)
+			err = fmt.Errorf("not connected to %s", app.who(a))
 		}
 		if err != nil {
 			app.mu.Lock()
@@ -1256,7 +1292,7 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 	if s := app.findSession(info.Acct, info.ID); s != nil {
 		s.Title = title
 	}
-	a, id := info.Acct, info.ID
+	a, id, c := info.Acct, info.ID, info.Acct.client
 	go func() {
 		var res struct {
 			Title string `json:"title"`
@@ -1264,8 +1300,10 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 		var err error
 		if a.Cfg.isAgy() {
 			err = agyRename(a, id, title) // agy has no session/set_title
+		} else if c != nil {
+			err = c.Call("session/set_title", map[string]any{"sessionId": id, "title": title}, &res)
 		} else {
-			err = a.client.Call("session/set_title", map[string]any{"sessionId": id, "title": title}, &res)
+			err = fmt.Errorf("not connected to %s", app.who(a))
 		}
 		app.mu.Lock()
 		if err != nil {
@@ -1277,6 +1315,7 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 			app.setToast("Could not rename: " + err.Error())
 		} else if res.Title != "" && res.Title != title { // the connector may tidy the title
 			info.Title = res.Title
+			info.searchKey = strings.ToLower(res.Title + " " + info.CWD)
 			if s := app.findSession(a, id); s != nil {
 				s.Title = res.Title
 			}
@@ -1288,7 +1327,9 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 
 // tickWhileBusy redraws every second so the status line's timer moves.
 func (app *App) tickWhileBusy(s *Session) {
-	for range time.Tick(time.Second) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for range t.C {
 		app.mu.Lock()
 		busy := s.Busy
 		app.mu.Unlock()
