@@ -3,8 +3,8 @@ package main
 // Settings for a new session. Agents only report their menus (model, effort,
 // mode) and defaults for an existing session, so the first time the new-session
 // page opens for an account, ccdesk creates a session just to read them, and
-// closes it. Later session/new answers keep them current. Antigravity also
-// reports the subscription there, so for its account this happens on connecting.
+// closes it. Later session/new answers keep them current. Codex and Antigravity
+// also report the subscription then, so for them this happens on connecting.
 
 import (
 	"log"
@@ -56,7 +56,11 @@ func (app *App) readNewCfg(a *Account, c *ACPClient, cwd string) {
 		ConfigOptions []ConfigOption `json:"configOptions"`
 		Meta          agyTier        `json:"_meta"`
 	}
-	if err := c.Call("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &res); err != nil {
+	params := map[string]any{"cwd": cwd, "mcpServers": []any{}}
+	if a.Cfg.isCodex() { // keeps it out of Codex's history
+		params["_meta"] = map[string]any{"codex": map[string]any{"ephemeral": true}}
+	}
+	if err := c.Call("session/new", params, &res); err != nil {
 		log.Printf("%s: reading new-session settings: %v", a.Cfg.Name, err)
 		return
 	}

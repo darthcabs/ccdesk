@@ -49,6 +49,10 @@ windows: rsrc_windows_amd64.syso
 connector:
 	./scripts/install-connector.sh
 
+## codex-connector: download and verify codex-acp, for Codex accounts (needs Node.js)
+codex-connector:
+	./scripts/install-codex-connector.sh
+
 ## uninstall: remove what `make install` installed (not your config or Claude data)
 uninstall:
 	rm -f $(PREFIX)/bin/ccdesk $(PREFIX)/share/applications/ccdesk.desktop \
@@ -68,5 +72,5 @@ clean:
 help:
 	@grep -E '^## ' Makefile | sed 's/^## /  make /'
 
-.PHONY: install windows connector uninstall test run clean help FORCE
+.PHONY: install windows connector codex-connector uninstall test run clean help FORCE
 FORCE:

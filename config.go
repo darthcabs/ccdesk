@@ -12,12 +12,14 @@ import (
 type AccountConfig struct {
 	Name string `toml:"name"`
 	// Agent is which agent the account drives: "" or "claude" (Claude Code via
-	// claude-agent-acp) or "antigravity" (Google Antigravity's `agy acp`).
+	// claude-agent-acp), "codex" (OpenAI Codex via codex-acp) or "antigravity"
+	// (Google Antigravity's `agy acp`).
 	Agent string `toml:"agent,omitempty"`
 	// Type is "personal" or "enterprise", shown under the agent's name. Empty
 	// (accounts from before it existed) = guessed from the name, see kind.
 	Type string `toml:"type,omitempty"`
-	// ConfigDir is passed as CLAUDE_CONFIG_DIR. Empty = Claude's default (~/.claude).
+	// ConfigDir is passed as CLAUDE_CONFIG_DIR (or CODEX_HOME). Empty = the
+	// agent's default (~/.claude, ~/.codex). Unused for Antigravity.
 	ConfigDir string `toml:"config_dir"`
 	// Theme is "auto" (follow the system's light/dark setting), "light", "dark",
 	// an Omarchy theme name, or "current" (Omarchy's active theme).
@@ -42,9 +44,14 @@ type Config struct {
 	ScrollSpeed float32 `toml:"scroll_speed"`
 	// SidebarWidth is set by dragging the sidebar's edge; 0 = the default.
 	SidebarWidth float32 `toml:"sidebar_width"`
-	Connector    string  `toml:"connector"`
+	// NewSessionAccount is the account picked in the new-session dropdown; empty = the first.
+	NewSessionAccount string `toml:"new_session_account,omitempty"`
+	Connector         string `toml:"connector"`
 	// Agy is the Antigravity CLI used by antigravity accounts; empty = agy on PATH.
 	Agy string `toml:"agy,omitempty"`
+	// CodexConnector is codex-acp (its dist/index.js or a program); empty = the
+	// one installed by scripts/install-codex-connector.sh, else codex-acp on PATH.
+	CodexConnector string `toml:"codex_connector,omitempty"`
 	// HiddenOptions lists session settings (by name or id) not shown as dropdowns.
 	HiddenOptions []string `toml:"hidden_options"`
 	// PromptSuggestions shows Claude's predicted next prompt in the message box.
@@ -158,12 +165,36 @@ func detectAccounts() []AccountConfig {
 	return accts
 }
 
-// claudeDir is the folder an account's Claude config lives in.
-func (a AccountConfig) claudeDir() string {
+// homeVar is the environment variable naming the agent's config folder, and
+// def that folder's default. Antigravity has none (its login is in the keyring).
+func (a AccountConfig) homeVar() (name, def string) {
+	switch a.agent() {
+	case agentAntigravity:
+		return "", ""
+	case agentCodex:
+		return "CODEX_HOME", filepath.Join(home(), ".codex")
+	}
+	return "CLAUDE_CONFIG_DIR", filepath.Join(home(), ".claude")
+}
+
+// configHome is the folder the account's login, settings and history live in.
+func (a AccountConfig) configHome() string {
 	if a.ConfigDir == "" {
-		return filepath.Join(home(), ".claude")
+		_, def := a.homeVar()
+		return def
 	}
 	return filepath.Clean(expandHome(a.ConfigDir))
+}
+
+// credentials is the file a login writes ("" when there's none to watch).
+func (a AccountConfig) credentials() string {
+	switch a.agent() {
+	case agentAntigravity:
+		return ""
+	case agentCodex:
+		return filepath.Join(a.configHome(), "auth.json")
+	}
+	return filepath.Join(a.configHome(), ".credentials.json")
 }
 
 // slug makes a folder-friendly name ("My Work" -> "my-work").

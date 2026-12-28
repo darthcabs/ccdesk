@@ -20,7 +20,7 @@ import (
 
 type acctDraft struct {
 	acct       *Account    // nil for an account added on this screen
-	agent      string      // agentClaude or agentAntigravity (chosen when adding)
+	agent      string      // one of agentIDs (chosen when adding)
 	kind       widget.Enum // kindPersonal or kindEnterprise
 	autoName   string      // the suggested name, replaced as the choices change until edited
 	name       widget.Editor
@@ -32,7 +32,7 @@ type acctDraft struct {
 	removed    bool
 
 	themeBtn, loginBtn, removeBtn widget.Clickable
-	claudeBtn, agyBtn             widget.Clickable // agent choice for a new account
+	agentBtns                     [len(agentIDs)]widget.Clickable // agent choice for a new account
 }
 
 type accountsScreen struct {
@@ -102,7 +102,10 @@ func (sc *accountsScreen) suggestName(d *acctDraft) {
 	if d.kind.Value == kindEnterprise {
 		name = "Work"
 	}
-	if d.agent == agentAntigravity {
+	switch d.agent {
+	case agentCodex:
+		name = "Codex"
+	case agentAntigravity:
 		name = "Antigravity"
 	}
 	taken := func(n string) bool {
@@ -121,8 +124,31 @@ func (sc *accountsScreen) suggestName(d *acctDraft) {
 	d.name.SetText(name)
 }
 
-// draftConfig turns a draft into a config entry (empty folder for a new account = ~/.claude-<name>).
-func (d *acctDraft) config() AccountConfig {
+// newDir is the folder a new account gets when none is typed: ~/.claude-<name>.
+// The first Codex account takes ~/.codex, which the codex CLI already uses.
+func (sc *accountsScreen) newDir(d *acctDraft) string {
+	base := "~/.claude"
+	if d.agent == agentCodex {
+		base = "~/.codex"
+		first := true
+		for _, x := range sc.drafts {
+			if x == d {
+				break
+			}
+			if !x.removed && x.agent == agentCodex && (AccountConfig{Agent: agentCodex, ConfigDir: strings.TrimSpace(x.dir.Text())}).configHome() == filepath.Join(home(), ".codex") {
+				first = false
+			}
+		}
+		if first {
+			return base
+		}
+	}
+	return base + "-" + firstNonEmpty(slug(d.name.Text()), "account")
+}
+
+// config turns a draft into a config entry. newDir is the folder for a new
+// account that has none typed.
+func (d *acctDraft) config(newDir string) AccountConfig {
 	c := AccountConfig{
 		Name:       strings.TrimSpace(d.name.Text()),
 		Agent:      d.agent,
@@ -139,11 +165,11 @@ func (d *acctDraft) config() AccountConfig {
 	if c.isAgy() {
 		c.ConfigDir = "" // agy keeps its login in the keyring
 	} else if c.ConfigDir == "" && d.acct == nil {
-		c.ConfigDir = "~/.claude-" + firstNonEmpty(slug(c.Name), "account")
+		c.ConfigDir = newDir
 	}
-	// Claude's default folder must stay "unset": with CLAUDE_CONFIG_DIR set,
-	// Claude also moves ~/.claude.json inside the folder and would look logged out.
-	if filepath.Clean(expandHome(c.ConfigDir)) == filepath.Join(home(), ".claude") {
+	// The default folder must stay "unset": with CLAUDE_CONFIG_DIR set, Claude
+	// also moves ~/.claude.json inside the folder and would look logged out.
+	if _, def := c.homeVar(); filepath.Clean(expandHome(c.ConfigDir)) == def {
 		c.ConfigDir = ""
 	}
 	if c.DefaultDir == "" {
@@ -166,7 +192,7 @@ func (u *UI) saveAccounts() {
 		if d.removed {
 			continue
 		}
-		c := d.config()
+		c := d.config(sc.newDir(d))
 		if c.Name == "" {
 			sc.err = "Every account needs a name."
 			return
@@ -183,11 +209,11 @@ func (u *UI) saveAccounts() {
 			}
 			agy = c.Name
 		} else {
-			if other, ok := dirs[c.claudeDir()]; ok {
-				sc.err = c.Name + " and " + other + " use the same Claude folder."
+			if other, ok := dirs[c.configHome()]; ok {
+				sc.err = c.Name + " and " + other + " use the same folder."
 				return
 			}
-			dirs[c.claudeDir()] = c.Name
+			dirs[c.configHome()] = c.Name
 		}
 		keep = append(keep, d)
 		cfgs = append(cfgs, c)
@@ -230,6 +256,7 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 			go a.client.Close()
 		}
 	}
+	picked := app.newAccount() // before names change
 	app.cfg.Accounts = cfgs
 	var accts []*Account
 	var restart, start []*Account
@@ -240,10 +267,13 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 			a = &Account{}
 			start = append(start, a)
 			if !c.isAgy() {
-				os.MkdirAll(c.claudeDir(), 0o700)
+				os.MkdirAll(c.configHome(), 0o700)
 			}
-		} else if !c.isAgy() && a.Cfg.claudeDir() != c.claudeDir() {
+		} else if !c.isAgy() && a.Cfg.configHome() != c.configHome() {
 			restart = append(restart, a)
+		}
+		if a == picked && app.cfg.NewSessionAccount != "" {
+			app.cfg.NewSessionAccount = c.Name // follows a rename
 		}
 		a.Pal = paletteFor(*c)
 		a.Idx = i
@@ -262,7 +292,7 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 				return // usually already signed in to agy; the status shows if not
 			}
 			// a brand-new folder has no login yet: open the login right away
-			if _, err := os.Stat(filepath.Join(a.Cfg.claudeDir(), ".credentials.json")); err != nil {
+			if _, err := os.Stat(a.Cfg.credentials()); err != nil {
 				app.mu.Lock()
 				if a.Ready {
 					app.login(a, "claude-ai-login", func(text string, isErr bool) { a.LoginNote = text })
@@ -300,15 +330,13 @@ func (u *UI) layoutAccounts(gtx C) D {
 		}
 	}
 	for _, d := range sc.drafts {
-		if d.claudeBtn.Clicked(gtx) && d.acct == nil {
-			d.agent = agentClaude
-			sc.suggestName(d)
+		for i, id := range agentIDs {
+			if d.agentBtns[i].Clicked(gtx) && d.acct == nil {
+				d.agent = id
+				sc.suggestName(d)
+			}
 		}
 		if d.kind.Update(gtx) {
-			sc.suggestName(d)
-		}
-		if d.agyBtn.Clicked(gtx) && d.acct == nil {
-			d.agent = agentAntigravity
 			sc.suggestName(d)
 		}
 		if d.removeBtn.Clicked(gtx) {
@@ -338,7 +366,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 4, Bottom: 12}.Layout(gtx, u.label(
-					"Each Claude Code account is a config folder with its own login and history; "+
+					"Each Claude Code or Codex account is a config folder with its own login and history; "+
 						"an Antigravity account uses the agy CLI's login. "+
 						"Removing an account only removes it from ccdesk; nothing is deleted.",
 					u.size*0.8, u.p.Dim, false).Layout)
@@ -404,12 +432,15 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 							if d.agent == agentAntigravity {
 								return D{}
 							}
-							hint := "~/.claude (Claude's default)"
-							if d.acct == nil {
-								hint = "~/.claude-" + firstNonEmpty(slug(d.name.Text()), "account") + " (created for you)"
+							label, hint := "Claude folder", "~/.claude (Claude's default)"
+							if d.agent == agentCodex {
+								label, hint = "Codex folder", "~/.codex (Codex's default)"
+							}
+							if dir := u.accts.newDir(d); d.acct == nil && dir != "~/.codex" {
+								hint = dir + " (created for you)"
 							}
 							return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
-								return u.labeledField(gtx, "Claude folder", &d.dir, hint)
+								return u.labeledField(gtx, label, &d.dir, hint)
 							})
 						}),
 						layout.Rigid(func(gtx C) D {
@@ -471,11 +502,7 @@ func (u *UI) agentRow(gtx C, d *acctDraft) D {
 		}),
 		layout.Rigid(func(gtx C) D {
 			if d.acct != nil {
-				name := "Claude Code"
-				if d.agent == agentAntigravity {
-					name = "Google Antigravity"
-				}
-				return u.label(name, u.size*0.9, u.p.Fg, false).Layout(gtx)
+				return u.label(productName(d.agent), u.size*0.9, u.p.Fg, false).Layout(gtx)
 			}
 			choice := func(b *widget.Clickable, txt string, on bool) layout.FlexChild {
 				return layout.Rigid(func(gtx C) D {
@@ -487,10 +514,11 @@ func (u *UI) agentRow(gtx C, d *acctDraft) D {
 					})
 				})
 			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				choice(&d.claudeBtn, "Claude Code", d.agent != agentAntigravity),
-				choice(&d.agyBtn, "Google Antigravity", d.agent == agentAntigravity),
-			)
+			var kids []layout.FlexChild
+			for i, id := range agentIDs {
+				kids = append(kids, choice(&d.agentBtns[i], productName(id), d.agent == id))
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
 		}),
 	)
 }

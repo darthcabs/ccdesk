@@ -21,14 +21,17 @@ func TestOpenResumeTerminal(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	for _, tc := range []struct {
-		configDir, env string
+		agent, configDir, env, resume string
 	}{
-		{"", "env -u CLAUDE_CONFIG_DIR"},
-		{"/tmp/claude work", "env CLAUDE_CONFIG_DIR='/tmp/claude work'"},
+		{"", "", "env -u CLAUDE_CONFIG_DIR", "--resume"},
+		{"", "/tmp/claude work", "env CLAUDE_CONFIG_DIR='/tmp/claude work'", "--resume"},
+		{agentCodex, "", "env -u CODEX_HOME", "resume"},
+		{agentCodex, "/tmp/codex work", "env CODEX_HOME='/tmp/codex work'", "resume"},
+		{agentAntigravity, "", "env", "--resume"},
 	} {
 		os.Remove(out)
-		a := &Account{Cfg: &AccountConfig{Name: "T", ConfigDir: tc.configDir}, env: []string{"PATH=" + bin}}
-		if err := openResumeTerminal(a, "/home/me/My Project", "/opt/claude", "abc-123"); err != nil {
+		a := &Account{Cfg: &AccountConfig{Name: "T", Agent: tc.agent, ConfigDir: tc.configDir}, env: []string{"PATH=" + bin}}
+		if err := openResumeTerminal(a, "/home/me/My Project", "/opt/claude", a.resumeFlag(), "abc-123"); err != nil {
 			t.Fatal(err)
 		}
 		var b []byte
@@ -36,11 +39,11 @@ func TestOpenResumeTerminal(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			b, _ = os.ReadFile(out)
 		}
-		want := "sh\n-c\ncd '/home/me/My Project' && exec " + tc.env + " '/opt/claude' --resume 'abc-123'\n"
+		want := "sh\n-c\ncd '/home/me/My Project' && exec " + tc.env + " '/opt/claude' " + tc.resume + " 'abc-123'\n"
 		if string(b) != want {
 			t.Errorf("terminal got:\n%s\nwant:\n%s", b, want)
 		}
-		if strings.Count(string(b), "--resume") != 1 {
+		if strings.Count(string(b), "resume") != 1 {
 			t.Error("resume missing")
 		}
 	}

@@ -31,11 +31,11 @@ func TestAgentConfig(t *testing.T) {
 		t.Fatal("agent parsing")
 	}
 	d := &acctDraft{agent: agentAntigravity, name: newEditor("Gemini"), dir: newEditor("~/.claude-x"), defaultDir: newEditor("")}
-	if c := d.config(); c.ConfigDir != "" || c.Agent != agentAntigravity {
+	if c := d.config("~/.claude-work"); c.ConfigDir != "" || c.Agent != agentAntigravity {
 		t.Fatalf("agy config = %+v", c)
 	}
 	d = &acctDraft{agent: agentClaude, name: newEditor("Work"), dir: newEditor(""), defaultDir: newEditor("")}
-	if c := d.config(); c.Agent != "" || c.ConfigDir != "~/.claude-work" {
+	if c := d.config("~/.claude-work"); c.Agent != "" || c.ConfigDir != "~/.claude-work" {
 		t.Fatalf("claude config = %+v", c)
 	}
 }

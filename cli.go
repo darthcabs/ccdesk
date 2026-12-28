@@ -2,7 +2,7 @@ package main
 
 // "Open in Claude Code CLI" / "Open in Antigravity CLI" (a session's right-click
 // menu): opens a terminal in the session's folder running `claude --resume <id>`
-// (or `agy --resume <id>`) for its account. Handy because the Claude CLI's own
+// (`agy --resume <id>`, `codex resume <id>`) for its account. Handy because the Claude CLI's own
 // /resume list hides sessions started through the Agent SDK, which is how
 // ccdesk starts them.
 
@@ -27,7 +27,15 @@ func (app *App) claudeBinary() (string, error) {
 	return "", errors.New("Claude Code wasn't found next to the connector or on PATH")
 }
 
-// openInCLI opens the session in the Claude Code CLI, in a terminal.
+// resumeFlag is what precedes a session's id on the agent's command line.
+func (a *Account) resumeFlag() string {
+	if a.Cfg.isCodex() {
+		return "resume"
+	}
+	return "--resume"
+}
+
+// openInCLI opens the session in the agent's CLI, in a terminal.
 // Called with the app lock held.
 func (app *App) openInCLI(r *SessionInfo) {
 	if st, err := os.Stat(r.CWD); err != nil || !st.IsDir() {
@@ -36,7 +44,7 @@ func (app *App) openInCLI(r *SessionInfo) {
 	}
 	cli, err := app.cliBinary(r.Acct)
 	if err == nil {
-		err = openResumeTerminal(r.Acct, r.CWD, cli, r.ID)
+		err = openResumeTerminal(r.Acct, r.CWD, cli, r.Acct.resumeFlag(), r.ID)
 	}
 	if err != nil {
 		app.setToast("Could not open the terminal: " + err.Error())

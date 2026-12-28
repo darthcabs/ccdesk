@@ -11,6 +11,7 @@ import (
 	_ "image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -178,10 +179,27 @@ type ConfigOption struct {
 func (o *ConfigOption) currentName() string {
 	for _, c := range o.Options {
 		if c.Value == o.CurrentValue {
-			return c.Name
+			name, _ := o.choiceText(c)
+			return name
 		}
 	}
 	return o.CurrentValue
+}
+
+// choiceText is how a choice reads in its dropdown. Claude's "Default
+// (recommended)" model only says which model it is in the description
+// ("Opus 5.6"), so that one is named after the model instead.
+func (o *ConfigOption) choiceText(c ConfigChoice) (name, desc string) {
+	if o.ID != "model" || c.Value != "default" {
+		return c.Name, c.Description
+	}
+	model, _, _ := strings.Cut(c.Description, " · ")
+	for _, m := range o.Options {
+		if m.Value != c.Value && m.Name != "" && strings.HasPrefix(model, m.Name) {
+			return model + " (recommended)", "Default: always the recommended model, even when that changes"
+		}
+	}
+	return c.Name, c.Description // doesn't name a model
 }
 
 type Command struct {
@@ -347,7 +365,9 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 			it.Input = formatToolInput(u.RawInput)
 		}
 		if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-			it.Output = formatRaw(u.RawOutput)
+			if out := formatRaw(u.RawOutput); out != "" {
+				it.Output = out
+			}
 		}
 		if len(u.Content) > 0 && string(u.Content) != "null" {
 			var tcs []toolContent
@@ -381,6 +401,15 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 					}
 				}
 			}
+		}
+		// codex-acp streams command output here instead
+		var meta struct {
+			Output *struct {
+				Data string `json:"data"`
+			} `json:"terminal_output_delta"`
+		}
+		if len(u.Meta) > 0 && json.Unmarshal(u.Meta, &meta) == nil && meta.Output != nil {
+			it.Output += meta.Output.Data
 		}
 	case "usage_update":
 		if u.Used > 0 {
@@ -442,6 +471,14 @@ func formatRaw(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
+	}
+	// Codex and Antigravity: {"output": "...", "exit_code": 0}, or just the code
+	var res map[string]json.RawMessage
+	if json.Unmarshal(raw, &res) == nil && res["exit_code"] != nil {
+		_, hasOut := res["output"]
+		if len(res) == 1 || len(res) == 2 && hasOut && json.Unmarshal(res["output"], &s) == nil {
+			return s
+		}
 	}
 	// Arrays of content blocks ({type:text,text:...})
 	var blocks []contentBlock
@@ -627,8 +664,17 @@ func (app *App) startAccount(a *Account) {
 		}
 	}
 	env = filtered
-	if a.Cfg.ConfigDir != "" {
-		env = append(env, "CLAUDE_CONFIG_DIR="+expandHome(a.Cfg.ConfigDir))
+	if a.Cfg.isCodex() {
+		// the account decides the folder, not the environment ccdesk was started from
+		env = slices.DeleteFunc(env, func(e string) bool {
+			return strings.HasPrefix(e, "CODEX_HOME=") || strings.HasPrefix(e, "CODEX_PATH=")
+		})
+		if bin, err := codexBinary(); err == nil {
+			env = append(env, "CODEX_PATH="+bin)
+		}
+	}
+	if v, _ := a.Cfg.homeVar(); v != "" && a.Cfg.ConfigDir != "" {
+		env = append(env, v+"="+expandHome(a.Cfg.ConfigDir))
 	}
 	// Without this, Claude's thinking text isn't sent at all (only the fact that it's thinking).
 	if app.cfg.thinkingOn() && os.Getenv("CLAUDE_CODE_THINKING_DISPLAY") == "" {
@@ -659,7 +705,7 @@ func (app *App) startAccount(a *Account) {
 		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal": false,
 	}
-	if !a.Cfg.isAgy() {
+	if a.Cfg.agent() == agentClaude {
 		// The connector only forwards prompt suggestions to clients using its
 		// JetBrains "air" extension. Side effect: command output arrives fenced.
 		// terminal-auth: the connector returns the exact login commands, which
@@ -681,7 +727,7 @@ func (app *App) startAccount(a *Account) {
 		a.Status = ""
 		a.Ready = true
 		a.AuthMethods = initRes.AuthMethods
-		if a.Cfg.isAgy() {
+		if a.Cfg.agent() != agentClaude { // these report the plan with a new session
 			app.askNewCfg(a)
 		}
 	}
@@ -929,13 +975,22 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 	}
 	s.add(&Item{Kind: KUser, Text: text, Imgs: imgs})
 	s.Suggestion = ""
+	s.follow = true
+	if s.Acct.Cfg.isCodex() && s.Busy && s.ID != "" && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		go app.steer(s, blocks)
+		return
+	}
+	app.startPrompt(s, blocks)
+}
+
+// startPrompt sends the prompt and follows its turn to the end (app lock held).
+func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 	s.inFlight++
 	if !s.Busy {
 		s.Busy = true
 		s.BusySince = time.Now()
 		go app.tickWhileBusy(s)
 	}
-	s.follow = true
 	a := s.Acct
 	go func() {
 		if s.ID == "" {
@@ -1121,7 +1176,7 @@ func firstN(s string, n int) string {
 // generates prompt suggestions in SDK mode when this variable is set, and the
 // connector doesn't forward its own environment for it, so we pass the full env.
 func (app *App) sessionMeta(a *Account) map[string]any {
-	if a.Cfg.isAgy() || !app.cfg.suggestionsOn() {
+	if a.Cfg.agent() != agentClaude || !app.cfg.suggestionsOn() {
 		return nil
 	}
 	env := map[string]string{}

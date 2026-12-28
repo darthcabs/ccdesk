@@ -41,17 +41,18 @@ func TestDetectSecondAccount(t *testing.T) {
 
 func TestDraftConfig(t *testing.T) {
 	fakeHome(t)
-	d := &acctDraft{}
+	sc := &accountsScreen{}
+	d := &acctDraft{agent: agentClaude}
 	d.name = newEditor("My Work")
 	d.dir = newEditor("")
 	d.defaultDir = newEditor("")
-	c := d.config()
+	c := d.config(sc.newDir(d))
 	if c.ConfigDir != "~/.claude-my-work" || c.DefaultDir != "~" || c.Theme != "auto" {
 		t.Fatalf("new account: %+v", c)
 	}
 	// pointing an account at ~/.claude must keep CLAUDE_CONFIG_DIR unset
 	d.dir = newEditor("~/.claude/")
-	if c := d.config(); c.ConfigDir != "" {
+	if c := d.config(sc.newDir(d)); c.ConfigDir != "" {
 		t.Fatalf("default folder stored as %q", c.ConfigDir)
 	}
 }

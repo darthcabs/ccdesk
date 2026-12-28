@@ -61,6 +61,9 @@ const quotaWarnAt = 80
 
 // setQuota stores pools from a quota/status response or update (app lock held).
 func (a *Account) setQuota(pools []QuotaPool) {
+	if a.Cfg.isCodex() {
+		tidyCodexPools(pools)
+	}
 	a.Quota = pools
 	a.quotaAt = time.Now()
 }

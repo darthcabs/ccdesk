@@ -111,6 +111,8 @@ permissions and history, exactly as they are in the terminal.
   On [Omarchy](https://omarchy.org) every installed Omarchy theme is available too, and
   "current" follows the system theme live.
 - **`/login` and `/logout`** work from inside the app.
+- **ChatGPT Codex too:** an account can drive OpenAI's Codex with your ChatGPT plan, in the same
+  window (see [ChatGPT Codex accounts](#chatgpt-codex-accounts)).
 - **Google Antigravity too:** an account can drive Antigravity's `agy` CLI instead of Claude
   Code, with its sessions, tool calls, permissions, Gemini model and thinking-level menus and
   weekly usage ring in the same window.
@@ -276,17 +278,36 @@ Each account is a Claude Code config folder with its own login, settings and his
 account you can set:
 
 - **Name**: identifies the account in ccdesk.
-- **Type**: Personal or Enterprise, shown under the agent's name (Claude, Antigravity) on the
-  New-session button, and in the session list and the header. If two accounts have the same agent
+- **Type**: Personal or Enterprise, shown beside the agent's name (Claude, Antigravity, Codex)
+  in the account list, the session list and the header. If two accounts have the same agent
   and type, their names are shown instead.
 - **Claude folder**: Claude's default folder (`~/.claude`), or any other folder.
 - **New sessions in**: the project folder new sessions start in.
 - **Theme** and accent color.
 
+With several accounts, a color drop beside the New-session button shows which one the next session
+will use, and tints the button. Click the drop to pick another; ccdesk remembers the choice. A session keeps its account
+for good.
+
 **+ Add account** suggests a folder (`~/.claude-<name>`) and a distinct accent. When you save,
 ccdesk creates the folder, connects, and opens the login.
 
 **Remove** only removes the account from ccdesk. The folder and its history stay where they are.
+
+### ChatGPT Codex accounts
+
+When adding an account, choose **ChatGPT Codex**. It needs the
+[Codex CLI](https://github.com/openai/codex) (`codex`, 0.166 or newer) and Node.js on `PATH`, and
+the [codex-acp](https://github.com/agentclientprotocol/codex-acp) connector, which
+`make codex-connector` (or `./install-codex-connector.sh`) downloads, checks and installs to
+`~/.local/lib/codex-acp`. A `codex-acp` on `PATH` works too, or set `codex_connector` in the config.
+
+- **Login:** `/login` or **Log in** runs `codex login` in a terminal. The first Codex account uses
+  `~/.codex`, so if you're already signed in to the CLI there's nothing to do. More accounts get
+  their own folder (`CODEX_HOME`).
+- **Remove from list** archives the conversation in Codex; `codex unarchive <id>` brings it back.
+- **Open in Codex CLI** runs `codex resume <id>`.
+- A message sent while Codex works joins the running turn, as with Claude.
 
 ### Google Antigravity accounts
 
@@ -342,7 +363,9 @@ prompt_font_size   = 0.0             # message box text size; 0 = font_size - 2
 ui_scale           = 0.0             # extra zoom; 0 or 1 = none
 scroll_speed       = 1.0             # trackpad scrolling multiplier; 1 = same distance as other apps
 sidebar_width      = 0.0             # set by dragging the sidebar's edge; 0 = default (330)
+new_session_account = ""             # set by the color drop beside + New session; "" = the first account
 connector          = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
+codex_connector    = ""              # codex-acp for codex accounts; "" = the installed one
 agy                = ""              # Antigravity CLI for antigravity accounts; "" = agy on PATH
 hidden_options     = ["Fast mode", "Agent"]  # session menus not to show under the message box
 prompt_suggestions = true            # show Claude's suggested next prompt
@@ -366,7 +389,7 @@ show_thinking      = true            # stream Claude's thinking summaries
 
 [[account]]
   name        = "Antigravity"
-  agent       = "antigravity"        # "" or "claude" (the default) | "antigravity"
+  agent       = "antigravity"        # "" or "claude" (the default) | "codex" | "antigravity"
   theme       = "auto"
   default_dir = "~/Projects"
 ```
@@ -427,6 +450,8 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 |---|---|
 | `acp.go` | JSON-RPC client for the connector |
 | `agents.go` | what differs for Antigravity accounts (`agy acp`, usage, login, rename/remove) |
+| `acctpick.go` | the + New session button and its color drop |
+| `codex.go` | what differs for Codex accounts (connector, quota labels, steering) |
 | `newcfg.go` | the settings a new session starts with |
 | `flow.go`, `sideresize.go` | sidebar account rows, dragging the sidebar's edge |
 | `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |

@@ -23,15 +23,19 @@ func openLoginTerminal(a *Account, command string, args []string, marker string)
 	return runInTerminal(a, script)
 }
 
-// accountEnv is the `env` prefix that pins an account's Claude folder. Pin it
+// accountEnv is the `env` prefix that pins an account's config folder. Pin it
 // explicitly: a terminal may be an already-running instance that doesn't
 // inherit our environment. The default folder runs with the variable unset,
 // as Claude expects (setting it would move ~/.claude.json).
 func accountEnv(a *Account) string {
-	if a.Cfg.ConfigDir != "" {
-		return "env CLAUDE_CONFIG_DIR=" + shQuote(expandHome(a.Cfg.ConfigDir))
+	v, _ := a.Cfg.homeVar()
+	switch {
+	case v == "":
+		return "env"
+	case a.Cfg.ConfigDir != "":
+		return "env " + v + "=" + shQuote(expandHome(a.Cfg.ConfigDir))
 	}
-	return "env -u CLAUDE_CONFIG_DIR"
+	return "env -u " + v
 }
 
 // runInTerminal runs a shell script in the user's terminal (xdg-terminal-exec).
@@ -47,7 +51,7 @@ func runInTerminal(a *Account, script string) error {
 
 // openResumeTerminal opens a terminal in dir running `claude --resume id`
 // for the account.
-func openResumeTerminal(a *Account, dir, claude, id string) error {
-	script := fmt.Sprintf("cd %s && exec %s %s --resume %s", shQuote(dir), accountEnv(a), shQuote(claude), shQuote(id))
+func openResumeTerminal(a *Account, dir, cli, flag, id string) error {
+	script := fmt.Sprintf("cd %s && exec %s %s %s %s", shQuote(dir), accountEnv(a), shQuote(cli), flag, shQuote(id))
 	return runInTerminal(a, script)
 }

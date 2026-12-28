@@ -1,7 +1,7 @@
 package main
 
-// Row layouts for the sidebar's account buttons and filter chips, which have to
-// fit any number of accounts with names of any length.
+// Row layout for the sidebar's filter chips, which have to fit any number of
+// accounts.
 
 import (
 	"image"
@@ -32,38 +32,4 @@ func flow(gtx C, gap int, items []layout.Widget) D {
 		rowH = max(rowH, d.Size.Y)
 	}
 	return D{Size: image.Pt(w, y+rowH)}
-}
-
-// fillRows splits buttons into rows that fill maxW exactly. natural holds the
-// width each one needs. A row's buttons are equally wide when they all fit that
-// way; otherwise each gets its natural width plus an equal share of the rest.
-func fillRows(natural []int, maxW, gap int) [][]int {
-	var rows [][]int
-	for len(natural) > 0 {
-		n, sum := 1, natural[0]
-		for n < len(natural) && sum+gap*n+natural[n] <= maxW {
-			sum += natural[n]
-			n++
-		}
-		avail := maxW - gap*(n-1)
-		equal := true
-		for _, w := range natural[:n] {
-			equal = equal && w <= avail/n
-		}
-		row := make([]int, n)
-		left := avail
-		for i := range row {
-			row[i] = avail / n
-			if !equal {
-				row[i] = natural[i] + (avail-sum)/n
-			}
-			if i == n-1 {
-				row[i] = left // the rounding remainder
-			}
-			left -= row[i]
-		}
-		rows = append(rows, row)
-		natural = natural[n:]
-	}
-	return rows
 }

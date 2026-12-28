@@ -86,9 +86,10 @@ type UI struct {
 	slashBtns   []*widget.Clickable
 
 	// dropdown menus (model, mode, ...)
-	ddOpen  string
-	ddBtns  map[string]*widget.Clickable
-	ddItems map[string]*widget.Clickable
+	acctPick acctPick
+	ddOpen   string
+	ddBtns   map[string]*widget.Clickable
+	ddItems  map[string]*widget.Clickable
 
 	// drag and drop
 	dragOver       bool
@@ -274,7 +275,7 @@ func (u *UI) activeAccount() *Account {
 	if app.draftAcct != nil {
 		return app.draftAcct
 	}
-	return app.accounts[0]
+	return app.newAccount()
 }
 
 func (u *UI) Layout(gtx C) D {
@@ -287,13 +288,26 @@ func (u *UI) Layout(gtx C) D {
 	paint.Fill(gtx.Ops, u.p.Bg)
 	defer u.layoutDropOverlay(gtx)
 
+	// Clicks are handled while the frame is drawn, with the colors already
+	// chosen: when one changes what's shown, draw again right away instead of
+	// at the next mouse move.
+	type shown struct {
+		active        *Session
+		draft, picker *Account
+		accts         bool
+		pal           Palette
+	}
+	now := func() shown {
+		return shown{app.active, app.draftAcct, u.pickerAcct, u.accts.open, u.activeAccount().Pal}
+	}
+	was := now()
+	defer func() {
+		if now() != was {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}()
+
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		// account color strip across the top
-		layout.Rigid(func(gtx C) D {
-			sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(4))
-			fillRect(gtx, u.p.Accent, sz, 0)
-			return D{Size: sz}
-		}),
 		layout.Flexed(1, func(gtx C) D {
 			u.narrow = gtx.Constraints.Max.X < gtx.Dp(narrowWidth)
 			if !u.narrow {
@@ -471,16 +485,8 @@ func (u *UI) layoutSidebar(gtx C) D {
 	if u.filterAll.Clicked(gtx) {
 		u.filterIdx = -1
 	}
+	u.updateAcctPick(gtx)
 	for _, a := range app.accounts {
-		if a.newBtn.Clicked(gtx) {
-			u.sideOpen = false
-			app.active = nil
-			app.draftAcct = a
-			u.pickerAcct = nil
-			u.accts.open = false
-			u.draft = nil
-			gtx.Execute(key.FocusCmd{Tag: &u.editor})
-		}
 		if a.filter.Clicked(gtx) {
 			if u.filterIdx == a.Idx {
 				u.filterIdx = -1
@@ -510,67 +516,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 
 	return layout.UniformInset(10).Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			// New-session buttons, one per account, in the account's own color
-			layout.Rigid(func(gtx C) D {
-				// the agent, with the account's name smaller under it
-				text := func(a *Account) layout.Widget {
-					line := func(txt string, size float32, c color.NRGBA, bold bool) layout.FlexChild {
-						l := u.label(txt, size, c, bold)
-						l.MaxLines = 1
-						return layout.Rigid(l.Layout)
-					}
-					kids := []layout.FlexChild{line("+ New session", u.size*0.9, a.Pal.OnAcc, true)}
-					if multi {
-						kids[0] = line("+ "+a.agentName(), u.size*0.9, a.Pal.OnAcc, true)
-						kids = append(kids, line(app.subName(a), u.size*0.72, a.Pal.OnAcc, false))
-					}
-					return func(gtx C) D {
-						return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, kids...)
-					}
-				}
-				var natural []int
-				textH := 0 // every button is as tall as the tallest
-				for _, a := range app.accounts {
-					g := gtx
-					g.Constraints.Min = image.Point{}
-					m := op.Record(gtx.Ops) // only measured, not drawn
-					d := text(a)(g)
-					textH = max(textH, d.Size.Y)
-					m.Stop()
-					natural = append(natural, d.Size.X+gtx.Dp(16))
-				}
-				gap := gtx.Dp(8)
-				x, y, i := 0, 0, 0
-				for _, row := range fillRows(natural, gtx.Constraints.Max.X, gap) {
-					rowH := 0
-					x = 0
-					for _, w := range row {
-						a := app.accounts[i]
-						i++
-						g := gtx
-						g.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
-						off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-						d := a.newBtn.Layout(g, func(gtx C) D {
-							pointer.CursorPointer.Add(gtx.Ops)
-							bg := a.Pal.Accent
-							if a.newBtn.Hovered() {
-								bg = mix(bg, a.Pal.OnAcc, 0.15)
-							}
-							return bgBox(gtx, bg, 8, func(gtx C) D {
-								return layout.Inset{Top: 7, Bottom: 7, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-									gtx.Constraints.Min.Y = textH
-									return layout.Center.Layout(gtx, text(a))
-								})
-							})
-						})
-						off.Pop()
-						x += w + gap
-						rowH = max(rowH, d.Size.Y)
-					}
-					y += rowH + gap
-				}
-				return D{Size: image.Pt(gtx.Constraints.Max.X, max(0, y-gap))}
-			}),
+			layout.Rigid(u.layoutNewButton),
 			layout.Rigid(func(gtx C) D {
 				if !multi {
 					return D{}
@@ -582,7 +528,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 				if !multi {
 					return D{}
 				}
-				// "All", or an account's pill: just its color, the same as its button above
+				// "All", or an account's pill: just its color, the same as the drop above
 				chip := func(btn *widget.Clickable, txt string, on bool, acc color.NRGBA) layout.Widget {
 					return func(gtx C) D {
 						return btn.Layout(gtx, func(gtx C) D {
@@ -791,6 +737,9 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 
 func (u *UI) layoutHeader(gtx C, s *Session) D {
 	a := s.Acct
+	// tinted with the account's color, fainter than the new-session button as it's much larger
+	bg := mix(u.p.Bg, u.p.Accent, 0.14)
+	dim := mix(bg, u.p.Fg, 0.72) // the theme's Dim is too faint on some tints
 	pill := func(gtx C) D {
 		multi := len(u.app.accounts) > 1
 		if !multi && a.Plan == "" {
@@ -828,14 +777,15 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx C) D {
-					l := u.label(shortenHome(s.CWD), u.size*0.72, u.p.Dim, false)
+					l := u.label(shortenHome(s.CWD), u.size*0.72, dim, false)
 					l.MaxLines = 1
 					return l.Layout(gtx)
 				}),
 			)
 		}
 	}
-	return layout.Inset{Top: 10, Bottom: 10, Left: 18, Right: 14}.Layout(gtx, func(gtx C) D {
+	m := op.Record(gtx.Ops)
+	d := layout.Inset{Top: 10, Bottom: 10, Left: 18, Right: 14}.Layout(gtx, func(gtx C) D {
 		// narrow header: the title gets its own full-width line under the pill
 		if gtx.Constraints.Max.X < gtx.Dp(700) {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -850,7 +800,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 						layout.Rigid(pill),
 						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 						layout.Rigid(func(gtx C) D {
-							return u.button(gtx, &a.themeBtn, "Theme", u.p.Bg, u.p.Dim, true)
+							return u.button(gtx, &a.themeBtn, "Theme", bg, dim, true)
 						}),
 					)
 				}),
@@ -869,10 +819,15 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, title(1)),
 			layout.Rigid(func(gtx C) D {
-				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, u.p.Dim, true)
+				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), bg, dim, true)
 			}),
 		)
 	})
+	call := m.Stop()
+	d.Size.X = gtx.Constraints.Max.X
+	fillRect(gtx, bg, d.Size, 0)
+	call.Add(gtx.Ops)
+	return d
 }
 
 func (u *UI) layoutTranscript(gtx C, s *Session) D {
@@ -2126,15 +2081,16 @@ func (u *UI) dropdown(gtx C, s *Session, o *ConfigOption) D {
 				kids = append(kids, layout.Rigid(func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					sel := c.Value == o.CurrentValue
+					name, desc := o.choiceText(c)
 					return u.hoverRow(gtx, u.ddItems[k], sel, func(gtx C) D {
 						return layout.Inset{Top: 5, Bottom: 5, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(u.label(c.Name, u.size*0.88, u.p.Fg, sel).Layout),
+								layout.Rigid(u.label(name, u.size*0.88, u.p.Fg, sel).Layout),
 								layout.Rigid(func(gtx C) D {
-									if c.Description == "" {
+									if desc == "" {
 										return D{}
 									}
-									return u.label(c.Description, u.size*0.72, u.p.Dim, false).Layout(gtx)
+									return u.label(desc, u.size*0.72, u.p.Dim, false).Layout(gtx)
 								}),
 							)
 						})

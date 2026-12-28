@@ -1,8 +1,8 @@
 package main
 
-// Agents: an account drives either Claude Code (through claude-agent-acp) or
-// Google Antigravity (through `agy acp`, the CLI's built-in ACP server). Both
-// speak ACP, so sessions, prompts, tool calls and permissions share one code
+// Agents: an account drives Claude Code (through claude-agent-acp), OpenAI Codex
+// (through codex-acp, see codex.go) or Google Antigravity (through `agy acp`, the
+// CLI's built-in ACP server). All speak ACP, so sessions, prompts, tool calls and permissions share one code
 // path; this file holds what differs.
 //
 // Antigravity differences handled here:
@@ -25,21 +25,41 @@ import (
 const (
 	agentClaude      = "claude"
 	agentAntigravity = "antigravity"
+	agentCodex       = "codex"
 )
+
+// agentIDs lists the agents in the order the Accounts screen offers them.
+var agentIDs = [...]string{agentClaude, agentCodex, agentAntigravity}
+
+// productName is an agent's full name, for the Accounts screen.
+func productName(agent string) string {
+	switch agent {
+	case agentCodex:
+		return "ChatGPT Codex"
+	case agentAntigravity:
+		return "Google Antigravity"
+	}
+	return "Claude Code"
+}
 
 // agent is the account's agent id, defaulting to Claude.
 func (c AccountConfig) agent() string {
-	if strings.EqualFold(strings.TrimSpace(c.Agent), agentAntigravity) {
-		return agentAntigravity
+	switch t := strings.ToLower(strings.TrimSpace(c.Agent)); t {
+	case agentAntigravity, agentCodex:
+		return t
 	}
 	return agentClaude
 }
 
-func (c AccountConfig) isAgy() bool { return c.agent() == agentAntigravity }
+func (c AccountConfig) isAgy() bool   { return c.agent() == agentAntigravity }
+func (c AccountConfig) isCodex() bool { return c.agent() == agentCodex }
 
-// agentName is the agent's display name ("Claude", "Antigravity").
+// agentName is the agent's display name ("Claude", "Codex", "Antigravity").
 func (a *Account) agentName() string {
-	if a.Cfg.isAgy() {
+	switch a.Cfg.agent() {
+	case agentCodex:
+		return "Codex"
+	case agentAntigravity:
 		return "Antigravity"
 	}
 	return "Claude"
@@ -92,7 +112,10 @@ func (app *App) who(a *Account) string {
 
 // cliName names the agent's own CLI, for "Open in … CLI".
 func (a *Account) cliName() string {
-	if a.Cfg.isAgy() {
+	switch a.Cfg.agent() {
+	case agentCodex:
+		return "Codex CLI"
+	case agentAntigravity:
 		return "Antigravity CLI"
 	}
 	return "Claude Code CLI"
@@ -120,12 +143,18 @@ func (app *App) connectorCommand(a *Account) (string, []string, error) {
 		bin, err := app.agyBinary()
 		return bin, []string{"acp"}, err
 	}
+	if a.Cfg.isCodex() {
+		return app.codexConnector()
+	}
 	return connectorPath(app.cfg.Connector), nil, nil
 }
 
 // cliBinary is the agent's CLI, used for "Open in … CLI".
 func (app *App) cliBinary(a *Account) (string, error) {
-	if a.Cfg.isAgy() {
+	switch a.Cfg.agent() {
+	case agentCodex:
+		return codexBinary()
+	case agentAntigravity:
 		return app.agyBinary()
 	}
 	return app.claudeBinary()

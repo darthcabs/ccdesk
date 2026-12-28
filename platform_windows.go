@@ -22,7 +22,8 @@ const (
 	defaultFont     = "Segoe UI"
 	defaultMonoFont = "Cascadia Mono" // Windows 11; Gio falls back to Consolas & co. on 10
 	// defaultConnector is looked up next to ccdesk.exe (claude.exe goes there too).
-	defaultConnector = "claude-agent-acp.exe"
+	defaultConnector      = "claude-agent-acp.exe"
+	defaultCodexConnector = `codex-acp\dist\index.js` // beside ccdesk.exe
 )
 
 // localAppData is %LOCALAPPDATA%, falling back to the home folder's AppData\Local.

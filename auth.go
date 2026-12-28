@@ -70,6 +70,13 @@ func (app *App) login(a *Account, methodID string, note func(text string, isErr 
 			return
 		}
 		command, args = bin, []string{"login"}
+	} else if a.Cfg.isCodex() {
+		bin, err := codexBinary()
+		if err != nil {
+			note(err.Error(), true)
+			return
+		}
+		command, args = bin, []string{"login"}
 	} else {
 		m := app.claudeAuthMethod(a, methodID)
 		if m == nil {
@@ -188,11 +195,12 @@ func watchLogins(app *App) {
 		var due []*Account
 		app.mu.Lock()
 		for _, a := range app.accounts {
-			if a.Cfg.isAgy() {
-				continue // credentials live in the keyring; /login reconnects itself
+			file := a.Cfg.credentials()
+			if file == "" {
+				continue // Antigravity's are in the keyring; /login reconnects itself
 			}
 			var mt time.Time
-			if st, err := os.Stat(filepath.Join(a.Cfg.claudeDir(), ".credentials.json")); err == nil {
+			if st, err := os.Stat(file); err == nil {
 				mt = st.ModTime()
 			}
 			prev, known := seen[a]

@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	defaultFont      = "Ubuntu"
-	defaultMonoFont  = "Ubuntu Mono"
-	defaultConnector = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
+	defaultFont           = "Ubuntu"
+	defaultMonoFont       = "Ubuntu Mono"
+	defaultConnector      = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
+	defaultCodexConnector = "~/.local/lib/codex-acp/current/dist/index.js"
 )
 
 // symbolFallback is appended to the configured fonts (Windows only; the Linux fonts in use cover the symbols).
