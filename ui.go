@@ -1090,6 +1090,7 @@ func (u *UI) layoutAgent(gtx C, it *Item) D {
 
 func (u *UI) layoutThought(gtx C, it *Item) D {
 	live := it == u.liveItem
+	faded := mix(u.p.Bg, u.p.Bright, 0.65) // the conversation's text color, fainter
 	// Thoughts are shown open by default; for them, the shared toggle flag means "folded".
 	open := live || !it.expanded
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -1106,7 +1107,7 @@ func (u *UI) layoutThought(gtx C, it *Item) D {
 				} else if !it.Started.IsZero() && !it.Ended.IsZero() {
 					txt = arrow + " Thought for " + fmtDur(it.Ended.Sub(it.Started))
 				}
-				l := u.label(txt, u.size*0.8, u.p.Dim, live)
+				l := u.label(txt, u.size*0.8, faded, live)
 				l.Font.Style = font.Italic
 				return l.Layout(gtx)
 			})
@@ -1116,7 +1117,7 @@ func (u *UI) layoutThought(gtx C, it *Item) D {
 				return D{}
 			}
 			return layout.Inset{Left: 16, Top: 4}.Layout(gtx, func(gtx C) D {
-				return u.selectable(gtx, &it.outSel, strings.TrimSpace(it.Text), u.font(false, true, false), u.size*0.85, u.p.Dim)
+				return u.selectable(gtx, &it.outSel, strings.TrimSpace(it.Text), u.font(false, true, false), u.size*0.85, faded)
 			})
 		}),
 	)

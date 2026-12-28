@@ -104,3 +104,18 @@ func TestHitInMargins(t *testing.T) {
 		t.Errorf("right margin hit = %d, want %d", got, want)
 	}
 }
+
+// A reply's text has the same color as the user's, whatever the theme.
+func TestSameTextColor(t *testing.T) {
+	u, _ := testUI()
+	u.p.Fg, u.p.Bright = hex("#dae5e7"), hex("#fff3dc")
+	var user, reply msgText
+	user.setSource("hello", true)
+	reply.setSource("hello\n\n- item\n\n```\ncode\n```", false)
+	_, want := u.blockStyles(user.blocks[0])
+	for _, b := range reply.blocks {
+		if _, st := u.blockStyles(b); st[0].Color != want[0].Color {
+			t.Errorf("block %q is %v, the user's text %v", string(b.plain), st[0].Color, want[0].Color)
+		}
+	}
+}

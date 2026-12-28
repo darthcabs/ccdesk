@@ -168,7 +168,7 @@ func (u *UI) layoutTable(gtx C, t *rtable, maxW int) (size image.Point) {
 	natural, least := make([]int, cols), make([]int, cols)
 	const noWrap = 1 << 24
 	build := func(c *rcell, w int) {
-		texts, styles := u.blockStyles(c.block, false)
+		texts, styles := u.blockStyles(c.block)
 		c.lay = u.buildLayout(gtx, texts, styles, w, 1.3)
 	}
 	for _, row := range t.rows {
@@ -252,15 +252,8 @@ func (u *UI) paintTable(gtx C, t *rtable, size image.Point, s, e int, selColor c
 					}
 					rect(image.Rect(0, top, size.X, top+line), lineCol)
 				}
-				for ci, c := range row {
-					_, styles := u.blockStyles(c.block, false)
-					if t.header(ri, ci) {
-						for i := range styles {
-							if !c.block.Spans[i].Code {
-								styles[i].Color = u.p.Bright
-							}
-						}
-					}
+				for _, c := range row {
+					_, styles := u.blockStyles(c.block)
 					off := op.Offset(c.org).Push(gtx.Ops)
 					u.paintLayout(gtx, &c.lay, styles, max(s-c.start, 0), min(e-c.start, len(c.block.plain)), selColor, y0-c.org.Y, y1-c.org.Y)
 					off.Pop()

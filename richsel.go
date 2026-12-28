@@ -568,25 +568,23 @@ func (m *msgText) blockAt(idx int) (int, int) {
 // ---------------------------------------------------------------------------
 // UI integration
 
-func (u *UI) blockStyles(b *rblock, raw bool) ([]string, []rstyle) {
+// blockStyles gives the user's messages and the replies the same text color;
+// themes may tint Bright and Fg differently.
+func (u *UI) blockStyles(b *rblock) ([]string, []rstyle) {
 	size := u.size
 	p := u.p
 	var texts []string
 	var styles []rstyle
 	for _, s := range b.Spans {
-		st := rstyle{Font: u.font(s.Bold, s.Italic, false), Size: size, Color: p.Fg}
+		st := rstyle{Font: u.font(s.Bold, s.Italic, false), Size: size, Color: p.Bright}
 		switch b.Kind {
 		case mdHeading:
 			st.Size = size * [7]float32{1, 1.35, 1.2, 1.08, 1, 1, 1}[min(b.Level, 6)]
 			st.Font.Weight = font.Bold
-			st.Color = p.Bright
 		case mdQuote:
 			st.Color = p.Dim
 		case mdCode:
 			st.Font = u.font(false, false, true)
-		}
-		if raw {
-			st.Color = p.Bright
 		}
 		if s.Code && b.Kind != mdCode {
 			st.Font = u.font(false, false, true)
@@ -711,7 +709,7 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 		var texts []string
 		var styles []rstyle
 		if b.tbl == nil {
-			texts, styles = u.blockStyles(b, m.plain)
+			texts, styles = u.blockStyles(b)
 		}
 		lk := [3]int{textW, int(gtx.Metric.PxPerSp * 1000), int(u.size * 100)}
 		if b.layKey != lk {
