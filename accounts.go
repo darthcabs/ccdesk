@@ -19,8 +19,10 @@ import (
 )
 
 type acctDraft struct {
-	acct       *Account // nil for an account added on this screen
-	agent      string   // agentClaude or agentAntigravity (chosen when adding)
+	acct       *Account    // nil for an account added on this screen
+	agent      string      // agentClaude or agentAntigravity (chosen when adding)
+	kind       widget.Enum // kindPersonal or kindEnterprise
+	autoName   string      // the suggested name, replaced as the choices change until edited
 	name       widget.Editor
 	dir        widget.Editor
 	defaultDir widget.Editor
@@ -58,6 +60,7 @@ func (u *UI) openAccounts() {
 	sc.list.Axis = layout.Vertical
 	for _, a := range u.app.accounts {
 		d := &acctDraft{acct: a, agent: a.Cfg.agent(), theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background}
+		d.kind.Value = a.Cfg.kind()
 		d.name = newEditor(a.Cfg.Name)
 		d.dir = newEditor(a.Cfg.ConfigDir)
 		d.defaultDir = newEditor(a.Cfg.DefaultDir)
@@ -75,17 +78,47 @@ func (u *UI) addAccountDraft() {
 	if isBuiltinTheme(d.theme) {
 		d.accent = suggestAccent(used)
 	}
-	name := "Work"
+	d.kind.Value = kindPersonal
 	for _, x := range sc.drafts {
-		if strings.EqualFold(x.name.Text(), name) {
-			name = fmt.Sprintf("Account %d", len(sc.drafts)+1)
+		if !x.removed && x.agent == agentClaude && x.kind.Value == kindPersonal {
+			d.kind.Value = kindEnterprise // the usual second account
 		}
 	}
-	d.name = newEditor(name)
+	d.name = newEditor("")
+	sc.suggestName(d)
 	d.dir = newEditor("")
 	d.defaultDir = newEditor("~")
 	sc.drafts = append(sc.drafts, d)
 	sc.list.Position.First = len(sc.drafts) // scroll to it
+}
+
+// suggestName names a new account after its agent and type, unless the user
+// has typed a name.
+func (sc *accountsScreen) suggestName(d *acctDraft) {
+	if d.acct != nil || d.name.Text() != d.autoName {
+		return
+	}
+	name := "Personal"
+	if d.kind.Value == kindEnterprise {
+		name = "Work"
+	}
+	if d.agent == agentAntigravity {
+		name = "Antigravity"
+	}
+	taken := func(n string) bool {
+		for _, x := range sc.drafts {
+			if x != d && strings.EqualFold(strings.TrimSpace(x.name.Text()), n) {
+				return true
+			}
+		}
+		return false
+	}
+	base := name
+	for i := 2; taken(name); i++ {
+		name = fmt.Sprintf("%s %d", base, i)
+	}
+	d.autoName = name
+	d.name.SetText(name)
 }
 
 // draftConfig turns a draft into a config entry (empty folder for a new account = ~/.claude-<name>).
@@ -93,6 +126,7 @@ func (d *acctDraft) config() AccountConfig {
 	c := AccountConfig{
 		Name:       strings.TrimSpace(d.name.Text()),
 		Agent:      d.agent,
+		Type:       d.kind.Value,
 		ConfigDir:  strings.TrimSpace(d.dir.Text()),
 		DefaultDir: strings.TrimSpace(d.defaultDir.Text()),
 		Theme:      d.theme,
@@ -268,12 +302,14 @@ func (u *UI) layoutAccounts(gtx C) D {
 	for _, d := range sc.drafts {
 		if d.claudeBtn.Clicked(gtx) && d.acct == nil {
 			d.agent = agentClaude
+			sc.suggestName(d)
+		}
+		if d.kind.Update(gtx) {
+			sc.suggestName(d)
 		}
 		if d.agyBtn.Clicked(gtx) && d.acct == nil {
 			d.agent = agentAntigravity
-			if d.name.Text() == "Work" || strings.HasPrefix(d.name.Text(), "Account ") {
-				d.name.SetText("Antigravity")
-			}
+			sc.suggestName(d)
 		}
 		if d.removeBtn.Clicked(gtx) {
 			if d.removed || live > 1 {
@@ -361,6 +397,8 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 						}),
 						layout.Rigid(layout.Spacer{Height: 10}.Layout),
 						layout.Rigid(func(gtx C) D { return u.agentRow(gtx, d) }),
+						layout.Rigid(layout.Spacer{Height: 6}.Layout),
+						layout.Rigid(func(gtx C) D { return u.kindRow(gtx, d) }),
 						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(func(gtx C) D {
 							if d.agent == agentAntigravity {
@@ -454,6 +492,31 @@ func (u *UI) agentRow(gtx C, d *acctDraft) D {
 				choice(&d.agyBtn, "Google Antigravity", d.agent == agentAntigravity),
 			)
 		}),
+	)
+}
+
+// kindRow is the Personal / Enterprise choice, shown under the agent's name in
+// the sidebar and the header.
+func (u *UI) kindRow(gtx C, d *acctDraft) D {
+	option := func(kind string) layout.FlexChild {
+		return layout.Rigid(func(gtx C) D {
+			r := material.RadioButton(u.th, &d.kind, kind, kindLabel(kind))
+			r.Font = u.font(false, false, false)
+			r.TextSize = sp(u.size * 0.9)
+			r.Size = 20
+			r.Color, r.IconColor = u.p.Fg, u.p.Dim
+			if d.kind.Value == kind {
+				r.IconColor = u.p.Accent
+			}
+			return layout.Inset{Right: 12}.Layout(gtx, r.Layout)
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Dp(150)
+			return u.label("Type", u.size*0.8, u.p.Dim, true).Layout(gtx)
+		}),
+		option(kindPersonal), option(kindEnterprise),
 	)
 }
 

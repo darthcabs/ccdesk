@@ -257,6 +257,7 @@ need `x86_64-w64-mingw32-windres` (mingw-w64 binutils), `rsvg-convert` and Image
 | Copy or quote-reply | right-click a selection or paragraph |
 | Rename, remove, or open a session in the Claude Code CLI | right-click it in the sidebar |
 | Copy an image | click it |
+| Resize the sidebar | drag its right edge; double-click the edge for the default width |
 
 Commands handled by ccdesk itself:
 
@@ -274,7 +275,10 @@ Open **⚙ Accounts** at the bottom of the sidebar.
 Each account is a Claude Code config folder with its own login, settings and history. For every
 account you can set:
 
-- **Name**: shown on the New-session button, the session list and the header.
+- **Name**: identifies the account in ccdesk.
+- **Type**: Personal or Enterprise, shown under the agent's name (Claude, Antigravity) on the
+  New-session button, and in the session list and the header. If two accounts have the same agent
+  and type, their names are shown instead.
 - **Claude folder**: Claude's default folder (`~/.claude`), or any other folder.
 - **New sessions in**: the project folder new sessions start in.
 - **Theme** and accent color.
@@ -297,7 +301,7 @@ calls, permissions, modes and the model and thinking-level menus work as they do
 - **Rename and Remove from list** are kept by ccdesk (agy can't store them), in
   `antigravity-<account>.json` next to the config. The conversation itself stays in agy.
 - **Open in Antigravity CLI** runs `agy --resume <id>`.
-- Claude-only features are off: prompt suggestions and the Claude plan label.
+- The header shows your Google plan (such as Google AI Plus). Prompt suggestions are Claude-only.
 
 With more than one account, the window takes on the active session's theme, every session in the
 sidebar carries its account's color, and the sidebar can be filtered by account.
@@ -314,7 +318,7 @@ The **Theme** button in the header, or on an account's card, opens the appearanc
 - **Accent color**: eight presets, the theme's own accent, or any `#rrggbb`.
 - **Background**: a few presets, the theme's own, or any `#rrggbb`. The sidebar, cards and code
   blocks follow it, and a light background on a dark theme (or the reverse) switches the text
-  colors too, so it stays readable.
+  colors too, so it stays readable. Picking a theme goes back to its own background.
 - **Omarchy themes**, when Omarchy is installed: every installed theme, or *current* to follow the
   system theme as it changes.
 
@@ -337,6 +341,7 @@ font_size          = 18.0            # conversation text size
 prompt_font_size   = 0.0             # message box text size; 0 = font_size - 2
 ui_scale           = 0.0             # extra zoom; 0 or 1 = none
 scroll_speed       = 1.0             # trackpad scrolling multiplier; 1 = same distance as other apps
+sidebar_width      = 0.0             # set by dragging the sidebar's edge; 0 = default (330)
 connector          = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
 agy                = ""              # Antigravity CLI for antigravity accounts; "" = agy on PATH
 hidden_options     = ["Fast mode", "Agent"]  # session menus not to show under the message box
@@ -353,6 +358,7 @@ show_thinking      = true            # stream Claude's thinking summaries
 
 [[account]]
   name        = "Work"
+  type        = "enterprise"         # personal | enterprise; "" = guessed from the name
   config_dir  = "~/.claude-work"
   theme       = "auto"
   accent      = "#e8743b"
@@ -421,6 +427,8 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 |---|---|
 | `acp.go` | JSON-RPC client for the connector |
 | `agents.go` | what differs for Antigravity accounts (`agy acp`, usage, login, rename/remove) |
+| `newcfg.go` | the settings a new session starts with |
+| `flow.go`, `sideresize.go` | sidebar account rows, dragging the sidebar's edge |
 | `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |
 | `ui.go` | window layout: sidebar, conversation, message box, menus |

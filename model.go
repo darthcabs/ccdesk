@@ -47,11 +47,13 @@ type Account struct {
 	Status      string // "", "starting", error text
 	Ready       bool
 
-	Sessions []*SessionInfo
-	Plan     string         // e.g. "Claude Pro", from the connector's auth status
-	Quota    []QuotaPool    // plan usage (5-hour and weekly limits), see quota.go
-	Commands []Command      // last known slash commands (for drafts)
-	LastCfg  []ConfigOption // last known config options (for drafts)
+	Sessions   []*SessionInfo
+	Plan       string         // e.g. "Claude Pro", from the connector's auth status
+	Quota      []QuotaPool    // plan usage (5-hour and weekly limits), see quota.go
+	Commands   []Command      // last known slash commands (for drafts)
+	NewCfg     []ConfigOption // settings a new session starts with (newcfg.go)
+	newCfgFrom *ACPClient     // the connection NewCfg was asked from
+	tier       string         // Antigravity subscription ("Google AI Plus")
 
 	newBtn   widget.Clickable
 	themeBtn widget.Clickable
@@ -416,7 +418,6 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 	case "config_option_update":
 		if len(u.ConfigOptions) > 0 {
 			s.Config = u.ConfigOptions
-			s.Acct.LastCfg = u.ConfigOptions
 		}
 	case "current_mode_update":
 		s.ModeID = u.CurrentModeID
@@ -613,6 +614,8 @@ func (app *App) startAccount(a *Account) {
 	app.mu.Lock()
 	a.Status = "starting"
 	a.Ready = false
+	a.NewCfg = nil // read again: a new login or agent version may offer other models
+	a.tier = ""
 	app.mu.Unlock()
 	app.invalidate()
 
@@ -678,6 +681,9 @@ func (app *App) startAccount(a *Account) {
 		a.Status = ""
 		a.Ready = true
 		a.AuthMethods = initRes.AuthMethods
+		if a.Cfg.isAgy() {
+			app.askNewCfg(a)
+		}
 	}
 	app.mu.Unlock()
 	app.invalidate()
@@ -836,7 +842,7 @@ func (app *App) onRequest(a *Account, method string, params json.RawMessage) (an
 		s.add(it)
 		s.follow = true
 		app.mu.Unlock()
-		app.notifyUser(a.Cfg.Name+": permission needed", title)
+		app.notifyUser(app.who(a)+": permission needed", title)
 		app.invalidate()
 		choice := <-ch
 		if choice == "" {
@@ -891,7 +897,6 @@ func (app *App) openSession(info *SessionInfo) {
 			}
 			if len(res.ConfigOptions) > 0 {
 				s.Config = res.ConfigOptions
-				a.LastCfg = res.ConfigOptions
 			}
 		}
 		if s.pendingNote != "" {
@@ -963,7 +968,7 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 			}
 			if len(res.ConfigOptions) > 0 {
 				s.Config = res.ConfigOptions
-				a.LastCfg = res.ConfigOptions
+				a.NewCfg = cloneConfig(res.ConfigOptions)
 			}
 			app.sessions[skey(a, s.ID)] = s
 			pending := s.pendingCfg
@@ -1009,7 +1014,7 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 		}
 		title := s.Title
 		app.mu.Unlock()
-		app.notifyUser(a.Cfg.Name+": "+a.agentName()+" finished", title)
+		app.notifyUser(app.who(a)+" finished", title)
 		// Each turn uses some of the limits, and only now is the session's Claude
 		// process free to answer the usage lookup (it can't while it works).
 		app.fetchQuota(a, 0)
@@ -1065,7 +1070,6 @@ func (app *App) setConfigSync(s *Session, id, value string) {
 		s.add(&Item{Kind: KError, Text: "Could not change " + id + ": " + err.Error()})
 	} else if len(res.ConfigOptions) > 0 {
 		s.Config = res.ConfigOptions
-		s.Acct.LastCfg = res.ConfigOptions
 	}
 	app.mu.Unlock()
 	app.invalidate()

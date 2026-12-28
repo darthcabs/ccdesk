@@ -45,6 +45,51 @@ func (a *Account) agentName() string {
 	return "Claude"
 }
 
+const (
+	kindPersonal   = "personal"
+	kindEnterprise = "enterprise"
+)
+
+// kind is the account's type, chosen on the Accounts screen.
+func (c AccountConfig) kind() string {
+	switch t := strings.ToLower(strings.TrimSpace(c.Type)); t {
+	case kindPersonal, kindEnterprise:
+		return t
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Name)) {
+	case "work", "enterprise", "company", "business":
+		return kindEnterprise
+	}
+	return kindPersonal
+}
+
+func kindLabel(kind string) string {
+	if kind == kindEnterprise {
+		return "Enterprise"
+	}
+	return "Personal"
+}
+
+// subName goes smaller under the agent's name: the account's type, or its own
+// name when another account has the same agent and type.
+func (app *App) subName(a *Account) string {
+	for _, o := range app.accounts {
+		if o != a && o.Cfg.agent() == a.Cfg.agent() && o.Cfg.kind() == a.Cfg.kind() {
+			return strings.TrimSpace(a.Cfg.Name)
+		}
+	}
+	return kindLabel(a.Cfg.kind())
+}
+
+// who names an account in running text: "Claude (Personal)", or just "Claude"
+// when it's the only account.
+func (app *App) who(a *Account) string {
+	if len(app.accounts) > 1 {
+		return a.agentName() + " (" + app.subName(a) + ")"
+	}
+	return a.agentName()
+}
+
 // cliName names the agent's own CLI, for "Open in … CLI".
 func (a *Account) cliName() string {
 	if a.Cfg.isAgy() {
@@ -172,7 +217,7 @@ func (app *App) fetchAgyQuota(a *Account) {
 		if a.client == c {
 			if err == nil {
 				a.setQuota(pools)
-				a.Plan = "Google Antigravity"
+				a.Plan = firstNonEmpty(a.tier, "Google Antigravity")
 			} else if looksLoggedOut(string(out) + err.Error()) {
 				a.Plan = "Not logged in"
 			}
@@ -180,6 +225,34 @@ func (app *App) fetchAgyQuota(a *Account) {
 		app.mu.Unlock()
 		app.invalidate()
 	}()
+}
+
+// agyTier is the subscription, which agy reports in session/new's _meta.
+type agyTier struct {
+	Antigravity struct {
+		Tier struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"tier"`
+	} `json:"antigravity"`
+}
+
+// plan names the subscription. For personal accounts agy's tier name describes
+// the quota ("Antigravity Starter Quota" for both Free and Google AI Plus), so
+// the id decides; other tiers (Workspace, Cloud) keep agy's name.
+func (t agyTier) plan() string {
+	id := t.Antigravity.Tier.ID
+	switch {
+	case id == "free-tier":
+		return "Free"
+	case strings.HasPrefix(id, "g1-plus"):
+		return "Google AI Plus"
+	case strings.HasPrefix(id, "g1-pro"):
+		return "Google AI Pro"
+	case strings.HasPrefix(id, "g1-ultra"):
+		return "Google AI Ultra"
+	}
+	return t.Antigravity.Tier.Name
 }
 
 func looksLoggedOut(s string) bool {

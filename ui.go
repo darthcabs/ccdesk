@@ -51,6 +51,8 @@ type UI struct {
 	narrow       bool
 	sideBtn      widget.Clickable
 	sideOpen     bool
+	sideResize   sideResize       // dragging the sidebar's edge (sideresize.go)
+	sideW        int              // the sidebar's width this frame (px)
 	scrim        widget.Clickable // dimmed area beside the overlaid list; closes it
 	sideBack     widget.Clickable // keeps clicks on the list's background off the conversation
 	testSideOpen bool
@@ -299,6 +301,7 @@ func (u *UI) Layout(gtx C) D {
 			} else if u.testSideOpen {
 				u.testSideOpen, u.sideOpen = false, true
 			}
+			u.updateSideWidth(gtx)
 			side := u.layoutSidebar
 			if u.narrow {
 				side = func(gtx C) D { return D{} } // floats over the conversation instead
@@ -335,6 +338,9 @@ func (u *UI) Layout(gtx C) D {
 			)
 			if u.stepSide(gtx) > 0 {
 				u.layoutSideOverlay(gtx)
+			}
+			if !u.narrow || u.sideP == 1 {
+				u.layoutSideEdge(gtx)
 			}
 			return d
 		}),
@@ -397,7 +403,7 @@ func (u *UI) layoutSideOverlay(gtx C) {
 	})
 	g := gtx
 	g.Constraints.Min = image.Point{}
-	off := op.Offset(image.Pt(-int(float32(gtx.Dp(330))*(1-e)), 0)).Push(gtx.Ops)
+	off := op.Offset(image.Pt(-int(float32(u.sideW)*(1-e)), 0)).Push(gtx.Ops)
 	u.sideBack.Layout(g, func(gtx C) D { return u.layoutSidebar(gtx) })
 	off.Pop()
 }
@@ -406,13 +412,10 @@ func (u *UI) draftFor(a *Account) *Session {
 	if u.draft == nil || u.draft.Acct != a || u.draft.ID != "" {
 		u.draft = newSession(a, "", expandHome(a.Cfg.DefaultDir), "New session")
 		u.draft.list.Axis = layout.Vertical
-		for _, o := range a.LastCfg {
-			o.Options = append([]ConfigChoice(nil), o.Options...)
-			u.draft.Config = append(u.draft.Config, o)
-		}
 		u.draft.Commands = a.Commands
 		u.dirEd.SetText(shortenHome(u.draft.CWD))
 	}
+	u.app.fillDraft(u.draft)
 	return u.draft
 }
 
@@ -446,7 +449,7 @@ func (u *UI) menuButton(gtx C) D {
 
 func (u *UI) layoutSidebar(gtx C) D {
 	app := u.app
-	w := gtx.Dp(330)
+	w := u.sideW
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fillRect(gtx, u.p.Side, gtx.Constraints.Max, 0)
 
@@ -509,32 +512,64 @@ func (u *UI) layoutSidebar(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			// New-session buttons, one per account, in the account's own color
 			layout.Rigid(func(gtx C) D {
-				var kids []layout.FlexChild
-				for i, a := range app.accounts {
-					if i > 0 {
-						kids = append(kids, layout.Rigid(layout.Spacer{Width: 8}.Layout))
+				// the agent, with the account's name smaller under it
+				text := func(a *Account) layout.Widget {
+					line := func(txt string, size float32, c color.NRGBA, bold bool) layout.FlexChild {
+						l := u.label(txt, size, c, bold)
+						l.MaxLines = 1
+						return layout.Rigid(l.Layout)
 					}
-					kids = append(kids, layout.Flexed(1, func(gtx C) D {
-						return a.newBtn.Layout(gtx, func(gtx C) D {
+					kids := []layout.FlexChild{line("+ New session", u.size*0.9, a.Pal.OnAcc, true)}
+					if multi {
+						kids[0] = line("+ "+a.agentName(), u.size*0.9, a.Pal.OnAcc, true)
+						kids = append(kids, line(app.subName(a), u.size*0.72, a.Pal.OnAcc, false))
+					}
+					return func(gtx C) D {
+						return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, kids...)
+					}
+				}
+				var natural []int
+				textH := 0 // every button is as tall as the tallest
+				for _, a := range app.accounts {
+					g := gtx
+					g.Constraints.Min = image.Point{}
+					m := op.Record(gtx.Ops) // only measured, not drawn
+					d := text(a)(g)
+					textH = max(textH, d.Size.Y)
+					m.Stop()
+					natural = append(natural, d.Size.X+gtx.Dp(16))
+				}
+				gap := gtx.Dp(8)
+				x, y, i := 0, 0, 0
+				for _, row := range fillRows(natural, gtx.Constraints.Max.X, gap) {
+					rowH := 0
+					x = 0
+					for _, w := range row {
+						a := app.accounts[i]
+						i++
+						g := gtx
+						g.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
+						off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+						d := a.newBtn.Layout(g, func(gtx C) D {
 							pointer.CursorPointer.Add(gtx.Ops)
 							bg := a.Pal.Accent
 							if a.newBtn.Hovered() {
 								bg = mix(bg, a.Pal.OnAcc, 0.15)
 							}
-							gtx.Constraints.Min.X = gtx.Constraints.Max.X
 							return bgBox(gtx, bg, 8, func(gtx C) D {
-								return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {
-									txt := "+ " + a.Cfg.Name
-									if !multi {
-										txt = "+ New session"
-									}
-									return layout.Center.Layout(gtx, u.label(txt, u.size*0.9, a.Pal.OnAcc, true).Layout)
+								return layout.Inset{Top: 7, Bottom: 7, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+									gtx.Constraints.Min.Y = textH
+									return layout.Center.Layout(gtx, text(a))
 								})
 							})
 						})
-					}))
+						off.Pop()
+						x += w + gap
+						rowH = max(rowH, d.Size.Y)
+					}
+					y += rowH + gap
 				}
-				return layout.Flex{}.Layout(gtx, kids...)
+				return D{Size: image.Pt(gtx.Constraints.Max.X, max(0, y-gap))}
 			}),
 			layout.Rigid(func(gtx C) D {
 				if !multi {
@@ -547,53 +582,62 @@ func (u *UI) layoutSidebar(gtx C) D {
 				if !multi {
 					return D{}
 				}
-				chip := func(btn *widget.Clickable, txt string, on bool, acc color.NRGBA) layout.FlexChild {
-					return layout.Rigid(func(gtx C) D {
-						return layout.Inset{Right: 6}.Layout(gtx, func(gtx C) D {
-							return btn.Layout(gtx, func(gtx C) D {
-								pointer.CursorPointer.Add(gtx.Ops)
-								fg := u.p.Dim
-								in := func(gtx C) D {
-									return layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
-										return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-											layout.Rigid(func(gtx C) D {
-												if acc.A == 0 {
-													return D{}
-												}
-												s := gtx.Dp(8)
-												fillRect(gtx, acc, image.Pt(s, s), s/2)
-												return D{Size: image.Pt(s+gtx.Dp(6), s)}
-											}),
-											layout.Rigid(u.label(txt, u.size*0.78, fg, on).Layout),
-										)
-									})
+				// "All", or an account's pill: just its color, the same as its button above
+				chip := func(btn *widget.Clickable, txt string, on bool, acc color.NRGBA) layout.Widget {
+					return func(gtx C) D {
+						return btn.Layout(gtx, func(gtx C) D {
+							pointer.CursorPointer.Add(gtx.Ops)
+							fg := u.p.Dim
+							in := func(gtx C) D {
+								return layout.Inset{Top: 3, Bottom: 3, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
+									l := u.label("All", u.size*0.78, fg, on)
+									if txt == "" { // as tall as "All"
+										m := op.Record(gtx.Ops)
+										d := l.Layout(gtx)
+										m.Stop()
+										s := gtx.Dp(12)
+										d.Size.X = s + gtx.Dp(8)
+										off := op.Offset(image.Pt(gtx.Dp(4), (d.Size.Y-s)/2)).Push(gtx.Ops)
+										fillRect(gtx, acc, image.Pt(s, s), s/2)
+										off.Pop()
+										return D{Size: d.Size}
+									}
+									return l.Layout(gtx)
+								})
+							}
+							if on {
+								fg = u.p.Fg
+								line := u.p.Fg
+								if acc.A != 0 {
+									line = acc
 								}
-								if on {
-									fg = u.p.Fg
-									return bgBox(gtx, u.p.Sel, 12, in)
-								}
-								return borderBox(gtx, withAlpha(u.p.Dim, 0x50), 12, 1, in)
-							})
+								return borderBox(gtx, line, 12, 1.5, func(gtx C) D { return bgBox(gtx, u.p.Sel, 12, in) })
+							}
+							c := withAlpha(u.p.Dim, 0x50)
+							if btn.Hovered() {
+								c = u.p.Dim
+							}
+							return borderBox(gtx, c, 12, 1, in)
 						})
-					})
+					}
 				}
-				kids := []layout.FlexChild{chip(&u.filterAll, "All", u.filterIdx == -1, color.NRGBA{})}
+				filter := func(gtx C) D {
+					return layout.Inset{Top: 3, Bottom: 3, Right: 3}.Layout(gtx, u.label("Filter:", u.size*0.78, u.p.Dim, false).Layout)
+				}
+				chips := []layout.Widget{filter, chip(&u.filterAll, "All", u.filterIdx == -1, color.NRGBA{})}
 				for _, a := range app.accounts {
-					kids = append(kids, chip(&a.filter, a.Cfg.Name, u.filterIdx == a.Idx, a.Pal.Accent))
+					chips = append(chips, chip(&a.filter, "", u.filterIdx == a.Idx, a.Pal.Accent))
 				}
-				kids = append(kids, layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }))
-				kids = append(kids, layout.Rigid(func(gtx C) D {
-					return u.button(gtx, &u.refreshBtn, "↻", u.p.Side, u.p.Dim, true)
-				}))
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+				return flow(gtx, gtx.Dp(5), chips)
 			}),
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
-			// search (with the refresh button beside it when there are no account chips)
+			// search, with the refresh button beside it
 			layout.Rigid(func(gtx C) D {
+				top := unit.Dp(10)
 				if multi {
-					return u.searchBox(gtx)
+					top = 0
 				}
-				return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+				return layout.Inset{Top: top}.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, u.searchBox),
 						layout.Rigid(layout.Spacer{Width: 6}.Layout),
@@ -616,9 +660,9 @@ func (u *UI) layoutSidebar(gtx C) D {
 				for _, a := range app.accounts {
 					switch {
 					case a.Status == "starting":
-						parts = append(parts, a.Cfg.Name+": connecting…")
+						parts = append(parts, app.who(a)+": connecting…")
 					case a.Status != "":
-						parts = append(parts, a.Cfg.Name+": "+a.Status)
+						parts = append(parts, app.who(a)+": "+a.Status)
 					}
 				}
 				if len(parts) == 0 {
@@ -680,7 +724,7 @@ func (u *UI) sessionRow(gtx C, r *SessionInfo) D {
 							layout.Rigid(func(gtx C) D {
 								meta := fmt.Sprintf("%s · %s", shortenHome(r.CWD), relTime(r.Updated))
 								if len(app.accounts) > 1 {
-									meta = r.Acct.Cfg.Name + " · " + meta
+									meta = r.Acct.agentName() + " " + app.subName(r.Acct) + " · " + meta
 								}
 								l := u.label(meta, u.size*0.7, u.p.Dim, false)
 								l.MaxLines = 1
@@ -753,14 +797,26 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			return D{}
 		}
 		return bgBox(gtx, u.p.Accent, 6, func(gtx C) D {
-			txt := strings.ToUpper(a.Cfg.Name)
-			if !multi {
-				txt = a.Plan
-			} else if a.Plan != "" {
-				txt += "  ·  " + a.Plan
+			// the agent, then the account and plan smaller: "Claude  Personal · Pro"
+			var rest []string
+			if multi {
+				rest = append(rest, u.app.subName(a))
 			}
-			return layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}.Layout(gtx,
-				u.label(txt, u.size*0.75, u.p.OnAcc, true).Layout)
+			if p := strings.TrimPrefix(a.Plan, "Claude "); p != "" && !(multi && strings.EqualFold(p, rest[0])) { // not "Enterprise · Enterprise"
+				rest = append(rest, p)
+			}
+			return layout.Inset{Top: 3, Bottom: 3, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+					layout.Rigid(u.label(a.agentName(), u.size*0.82, u.p.OnAcc, true).Layout),
+					layout.Rigid(func(gtx C) D {
+						if len(rest) == 0 {
+							return D{}
+						}
+						return layout.Inset{Left: 7}.Layout(gtx,
+							u.label(strings.Join(rest, " · "), u.size*0.72, u.p.OnAcc, false).Layout)
+					}),
+				)
+			})
 		})
 	}
 	title := func(lines int) layout.Widget {
@@ -827,7 +883,7 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 	if len(s.Items) == 0 && s.ID == "" {
 		return layout.Center.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(u.label(u.withAcct("New %s session", "New session", s.Acct), u.size*1.2, u.p.Bright, true).Layout),
+				layout.Rigid(u.label("New "+s.Acct.agentName()+" session", u.size*1.2, u.p.Bright, true).Layout),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
 				layout.Rigid(u.label("Choose the folder below, then type your first message.", u.size*0.85, u.p.Dim, false).Layout),
 			)
@@ -1510,9 +1566,9 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 							return layout.Inset{Top: 10, Bottom: 10, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
 								gtx.Constraints.Min.X = gtx.Constraints.Max.X
 								gtx.Constraints.Max.Y = gtx.Dp(260)
-								hint := u.withAcct("Message "+s.Acct.agentName()+" (%s)", "Message "+s.Acct.agentName(), s.Acct) + " — Enter to send, Shift+Enter for a new line, Ctrl+V pastes images"
+								hint := "Message " + app.who(s.Acct) + " — Enter to send, Shift+Enter for a new line, Ctrl+V pastes images"
 								if !s.Acct.Ready {
-									hint = "Connecting to " + s.Acct.Cfg.Name + " account…"
+									hint = "Connecting to " + app.who(s.Acct) + "…"
 								} else if s.Busy && s.ID != "" {
 									hint = s.Acct.agentName() + " is working — type to add to the current task, Esc to stop"
 								} else if s.Suggestion != "" && !s.Busy {
@@ -1657,6 +1713,15 @@ func (u *UI) setAppearance(a *Account, theme, accent string) {
 	saveConfig(u.app.cfg)
 }
 
+// pickTheme switches an account to a theme, with the theme's own background: a
+// custom one was chosen for the look before. The accent stays, since it's what
+// tells accounts apart.
+func (u *UI) pickTheme(a *Account, theme string) {
+	a.Cfg.Background = ""
+	u.bgHex.SetText("")
+	u.setAppearance(a, theme, a.Cfg.Accent)
+}
+
 func (u *UI) layoutPicker(gtx C) D {
 	a := u.pickerAcct
 	if u.pickerClose.Clicked(gtx) {
@@ -1671,7 +1736,7 @@ func (u *UI) layoutPicker(gtx C) D {
 	}
 	for _, n := range u.themeNames {
 		if u.themeBtns[n].Clicked(gtx) {
-			u.setAppearance(a, n, a.Cfg.Accent)
+			u.pickTheme(a, n)
 		}
 	}
 	for len(u.accentBtns) < len(accentPresets) {
@@ -1843,7 +1908,7 @@ func (u *UI) layoutPicker(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, u.label(u.withAcct("Appearance for %s sessions", "Appearance", a), u.size*1.2, p.Bright, true).Layout),
+					layout.Flexed(1, u.label("Appearance for "+u.app.who(a)+" sessions", u.size*1.2, p.Bright, true).Layout),
 					layout.Rigid(func(gtx C) D { return u.button(gtx, &u.pickerClose, "Done", p.Accent, p.OnAcc, false) }),
 				)
 			}),
@@ -2278,14 +2343,6 @@ func (u *UI) scrollKeys(gtx C, s *Session) {
 	}
 }
 
-// withAcct names the account only when there's more than one.
-func (u *UI) withAcct(multiFmt, single string, a *Account) string {
-	if len(u.app.accounts) > 1 {
-		return fmt.Sprintf(multiFmt, a.Cfg.Name)
-	}
-	return single
-}
-
 func (u *UI) searchBox(gtx C) D {
 	return bgBox(gtx, u.p.Deep, 6, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -2308,6 +2365,9 @@ func themeLabel(c AccountConfig) string {
 		n = "Omarchy (" + currentThemeName() + ")"
 	case "auto", "light", "dark":
 		n = strings.ToUpper(n[:1]) + n[1:]
+	}
+	if c.Background != "" {
+		n += " · custom background"
 	}
 	return n
 }

@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+)
 
 func TestAgyPools(t *testing.T) {
 	out := []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.9684,"reset_time":"2027-01-04T19:06:05Z"}]}]}}}`)
@@ -34,4 +38,67 @@ func TestAgentConfig(t *testing.T) {
 	if c := d.config(); c.Agent != "" || c.ConfigDir != "~/.claude-work" {
 		t.Fatalf("claude config = %+v", c)
 	}
+}
+
+func TestAgyPlan(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"antigravity":{"tier":{"name":"Antigravity Starter Quota","id":"g1-plus-tier"}}}`:    "Google AI Plus",
+		`{"antigravity":{"tier":{"name":"Antigravity Starter Quota","id":"free-tier"}}}`:       "Free",
+		`{"antigravity":{"tier":{"name":"X","id":"g1-ultra-lite-tier"}}}`:                      "Google AI Ultra",
+		`{"antigravity":{"tier":{"name":"Team Premium","id":"ws-gemini-teams-premium-tier"}}}`: "Team Premium",
+		`{"claudeCode":{}}`: "",
+	} {
+		var m agyTier
+		if err := json.Unmarshal([]byte(in), &m); err != nil || m.plan() != want {
+			t.Errorf("%s: %q (%v), want %q", in, m.plan(), err, want)
+		}
+	}
+}
+
+func TestAccountLabels(t *testing.T) {
+	cfgs := []AccountConfig{{Name: "Personal"}, {Name: "Work"}, {Name: "Antigravity", Agent: agentAntigravity}, {Name: "Side job", Type: "Enterprise"}}
+	app := &App{}
+	label := func(n int) (out []string) {
+		app.accounts = nil
+		for i := range cfgs[:n] {
+			app.accounts = append(app.accounts, &Account{Cfg: &cfgs[i]})
+		}
+		for _, a := range app.accounts {
+			out = append(out, app.who(a))
+		}
+		return
+	}
+	for n, want := range map[int]string{
+		1: "[Claude]",
+		3: "[Claude (Personal) Claude (Enterprise) Antigravity (Personal)]",
+		4: "[Claude (Personal) Claude (Work) Antigravity (Personal) Claude (Side job)]", // two Enterprise: by name
+	} {
+		if got := fmt.Sprint(label(n)); got != want {
+			t.Errorf("%d accounts: %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestSuggestName(t *testing.T) {
+	u := &UI{app: &App{accounts: []*Account{{Cfg: &AccountConfig{Name: "Personal"}}}}}
+	u.openAccounts()
+	u.addAccountDraft()
+	sc, d := &u.accts, u.accts.drafts[1]
+	check := func(want string) {
+		t.Helper()
+		if d.name.Text() != want {
+			t.Fatalf("name %q, want %q", d.name.Text(), want)
+		}
+	}
+	check("Work")
+	d.kind.Value = kindPersonal
+	sc.suggestName(d)
+	check("Personal 2")
+	d.agent = agentAntigravity
+	sc.suggestName(d)
+	check("Antigravity")
+	d.name.SetText("Mine")
+	d.agent = agentClaude
+	sc.suggestName(d)
+	check("Mine")
 }

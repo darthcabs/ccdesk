@@ -14,6 +14,9 @@ type AccountConfig struct {
 	// Agent is which agent the account drives: "" or "claude" (Claude Code via
 	// claude-agent-acp) or "antigravity" (Google Antigravity's `agy acp`).
 	Agent string `toml:"agent,omitempty"`
+	// Type is "personal" or "enterprise", shown under the agent's name. Empty
+	// (accounts from before it existed) = guessed from the name, see kind.
+	Type string `toml:"type,omitempty"`
 	// ConfigDir is passed as CLAUDE_CONFIG_DIR. Empty = Claude's default (~/.claude).
 	ConfigDir string `toml:"config_dir"`
 	// Theme is "auto" (follow the system's light/dark setting), "light", "dark",
@@ -37,7 +40,9 @@ type Config struct {
 	UIScale        float32 `toml:"ui_scale"` // extra zoom factor; 0 or 1 = normal
 	// ScrollSpeed multiplies trackpad scrolling; 1 = the same distance as other apps.
 	ScrollSpeed float32 `toml:"scroll_speed"`
-	Connector   string  `toml:"connector"`
+	// SidebarWidth is set by dragging the sidebar's edge; 0 = the default.
+	SidebarWidth float32 `toml:"sidebar_width"`
+	Connector    string  `toml:"connector"`
 	// Agy is the Antigravity CLI used by antigravity accounts; empty = agy on PATH.
 	Agy string `toml:"agy,omitempty"`
 	// HiddenOptions lists session settings (by name or id) not shown as dropdowns.
