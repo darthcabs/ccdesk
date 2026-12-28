@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -117,20 +118,32 @@ func buildIndex(root string) []string {
 }
 
 // atQuery finds an "@word" ending at the caret: it returns the rune index of
-// the "@" and the text typed after it.
+// the "@" and the text typed after it. It runs every frame, so it scans back
+// from the caret instead of converting the whole prompt (which can be a
+// multi-megabyte paste).
 func atQuery(text string, caret int) (at int, q string, ok bool) {
-	r := []rune(text)
-	if caret > len(r) {
+	// byte offset of the caret
+	end, n := 0, 0
+	for end < len(text) && n < caret {
+		_, sz := utf8.DecodeRuneInString(text[end:])
+		end += sz
+		n++
+	}
+	if n < caret {
 		return 0, "", false
 	}
-	for i := caret - 1; i >= 0; i-- {
-		if r[i] == '@' {
-			if i > 0 && !unicode.IsSpace(r[i-1]) {
-				return 0, "", false // part of an email address or the like
+	for j, i := end, caret-1; j > 0; i-- {
+		r, sz := utf8.DecodeLastRuneInString(text[:j])
+		j -= sz
+		if r == '@' {
+			if j > 0 {
+				if prev, _ := utf8.DecodeLastRuneInString(text[:j]); !unicode.IsSpace(prev) {
+					return 0, "", false // part of an email address or the like
+				}
 			}
-			return i, string(r[i+1 : caret]), true
+			return i, text[j+sz : end], true
 		}
-		if unicode.IsSpace(r[i]) {
+		if unicode.IsSpace(r) {
 			return 0, "", false
 		}
 	}

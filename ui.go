@@ -88,42 +88,51 @@ type UI struct {
 	ddItems map[string]*widget.Clickable
 
 	// drag and drop
-	dragOver      bool
-	editorH       int
-	testCopied    bool
-	liveItem      *Item    // last item of a busy session (thinking shown expanded)
-	transcriptH   int      // transcript height last frame (page size for PgUp/PgDn)
-	menuOwner     *msgText // message whose right-click menu is open
-	menuPos       image.Point
-	menu          textMenu
-	rowMenu       *SessionInfo // session whose right-click menu is open
-	rowMenuPos    image.Point
-	rowMenuW      rowMenu
-	renaming      *SessionInfo
-	renameEd      widget.Editor
-	testRowDone   bool
-	recallIdx     int      // which earlier message ↑ brought back (0 = none)
-	recallText    string   // its text, to tell whether the box was edited since
-	atCur         []string // @-path completions for this frame
-	atIdx         int
-	atHidden      string // text+query for which Esc closed the @ popup
-	atBtns        []*widget.Clickable
-	accts         accountsScreen
-	pickerDraft   *acctDraft // accounts-screen card that opened the theme picker
-	accentBtns    []*widget.Clickable
-	accentDefault widget.Clickable
-	accentHex     widget.Editor
-	bgBtns        []*widget.Clickable
-	bgDefault     widget.Clickable
-	bgHex         widget.Editor
-	testMenuStage int
-	testMenuAt    time.Time
-	sideMargin    int // empty space beside the centred column (text selection extends into it) // height of the editor box last frame (for anchoring the slash popup)
+	dragOver       bool
+	editorH        int
+	testCopied     bool
+	liveItem       *Item // last item of a busy session (thinking shown expanded)
+	transcriptH    int   // transcript height last frame (page size for PgUp/PgDn)
+	promptOverflow bool  // the message box is full height and scrolls (last frame)
+	// While a transcript item is laid out: the part of it that's on screen, in
+	// the item's coordinates (cull is false elsewhere). Long messages only
+	// paint their text near this range.
+	cull           bool
+	visTop, visBot int
+	menuOwner      *msgText // message whose right-click menu is open
+	menuPos        image.Point
+	menu           textMenu
+	rowMenu        *SessionInfo // session whose right-click menu is open
+	rowMenuPos     image.Point
+	rowMenuW       rowMenu
+	renaming       *SessionInfo
+	renameEd       widget.Editor
+	testRowDone    bool
+	recallIdx      int      // which earlier message ↑ brought back (0 = none)
+	recallText     string   // its text, to tell whether the box was edited since
+	atCur          []string // @-path completions for this frame
+	atIdx          int
+	atHidden       string // text+query for which Esc closed the @ popup
+	atBtns         []*widget.Clickable
+	accts          accountsScreen
+	pickerDraft    *acctDraft // accounts-screen card that opened the theme picker
+	accentBtns     []*widget.Clickable
+	accentDefault  widget.Clickable
+	accentHex      widget.Editor
+	bgBtns         []*widget.Clickable
+	bgDefault      widget.Clickable
+	bgHex          widget.Editor
+	testMenuStage  int
+	testMenuAt     time.Time
+	sideMargin     int      // empty space beside the centred column (text selection extends into it) // height of the editor box last frame (for anchoring the slash popup)
+	fontWarn       []string // configured fonts that weren't found (warning card until closed)
+	fontWarnClose  widget.Clickable
 }
 
 func newUI(app *App) *UI {
 	u := &UI{app: app, filterIdx: -1, themeBtns: map[string]*widget.Clickable{}, palCache: map[string]Palette{},
 		ddBtns: map[string]*widget.Clickable{}, ddItems: map[string]*widget.Clickable{}}
+	u.fontWarn = warnMissingFonts(app.cfg.Font, app.cfg.MonoFont)
 	u.shaper = text.NewShaper()
 	u.th = material.NewTheme()
 	u.th.Shaper = u.shaper
@@ -295,7 +304,7 @@ func (u *UI) Layout(gtx C) D {
 			}
 			d := layout.Flex{}.Layout(gtx,
 				layout.Rigid(side),
-				layout.Flexed(1, func(gtx C) D {
+				layout.Flexed(1, u.withFontWarning(func(gtx C) D {
 					s := app.active
 					if s == nil && app.draftAcct != nil {
 						s = u.draftFor(app.draftAcct)
@@ -321,7 +330,7 @@ func (u *UI) Layout(gtx C) D {
 						}),
 						layout.Flexed(1, screen),
 					)
-				}),
+				})),
 			)
 			if u.stepSide(gtx) > 0 {
 				u.layoutSideOverlay(gtx)
@@ -913,6 +922,14 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 					if i >= n {
 						return u.layoutWorking(gtx, s)
 					}
+					// The first visible item is scrolled up by Offset; later ones
+					// start inside the view, so their visible part is within [0, H).
+					u.cull, u.visTop = true, 0
+					if i == s.list.Position.First {
+						u.visTop = s.list.Position.Offset
+					}
+					u.visBot = u.visTop + u.transcriptH
+					defer func() { u.cull = false }()
 					return u.layoutItem(gtx, s.Items[i])
 				})
 			})
@@ -1498,7 +1515,10 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 								e.Color = u.p.Bright
 								e.HintColor = u.p.Dim
 								e.SelectionColor = withAlpha(u.p.Accent, 0x60)
-								return e.Layout(gtx)
+								d := e.Layout(gtx)
+								// at its full height the box scrolls: the prompt is longer than it shows
+								u.promptOverflow = d.Size.Y >= gtx.Constraints.Max.Y
+								return d
 							})
 						})
 					})
@@ -2208,17 +2228,24 @@ func (u *UI) promptSize() float32 {
 // Ctrl+Home/Ctrl+End jump to the top/bottom. They work while typing too.
 func (u *UI) scrollKeys(gtx C, s *Session) {
 	page := u.transcriptH * 85 / 100
-	for {
-		ev, ok := gtx.Event(
+	filters := []event.Filter{
+		key.Filter{Focus: &u.editor, Name: key.NameHome, Required: key.ModCtrl},
+		key.Filter{Focus: &u.editor, Name: key.NameEnd, Required: key.ModCtrl},
+		key.Filter{Name: key.NameHome, Required: key.ModCtrl},
+		key.Filter{Name: key.NameEnd, Required: key.ModCtrl},
+	}
+	// PgUp/PgDn scroll the conversation, also while typing, except when the
+	// prompt is longer than the message box shows: then they page through it.
+	if !(u.promptOverflow && gtx.Focused(&u.editor)) {
+		filters = append(filters,
 			key.Filter{Focus: &u.editor, Name: key.NamePageUp},
 			key.Filter{Focus: &u.editor, Name: key.NamePageDown},
-			key.Filter{Focus: &u.editor, Name: key.NameHome, Required: key.ModCtrl},
-			key.Filter{Focus: &u.editor, Name: key.NameEnd, Required: key.ModCtrl},
 			key.Filter{Name: key.NamePageUp},
 			key.Filter{Name: key.NamePageDown},
-			key.Filter{Name: key.NameHome, Required: key.ModCtrl},
-			key.Filter{Name: key.NameEnd, Required: key.ModCtrl},
 		)
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}

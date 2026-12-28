@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,6 +143,26 @@ func run(w *app.Window, a *App, scale float32) error {
 				u.openPicker(acct)
 			}
 		}
+	}
+	if v := os.Getenv("CCDESK_TESTLONG"); v != "" { // debug: add a message of v lines (a pasted log) to the opened session
+		go func() {
+			n, _ := strconv.Atoi(v)
+			for range 100 {
+				time.Sleep(200 * time.Millisecond)
+				a.mu.Lock()
+				if s := a.active; s != nil && !s.Loading {
+					var b strings.Builder
+					for i := range n {
+						fmt.Fprintf(&b, "Notice: /Stage[main]/Profile::Base/File[/etc/app/conf.d/%05d.conf]/content: content changed '{sha256}9f86d081' to '{sha256}60303ae2'\n", i)
+					}
+					s.add(&Item{Kind: KUser, Text: b.String()})
+					a.mu.Unlock()
+					a.invalidate()
+					return
+				}
+				a.mu.Unlock()
+			}
+		}()
 	}
 	if q := os.Getenv("CCDESK_TESTFIND"); q != "" { // debug: start with the find bar open on q
 		u.find.open = true

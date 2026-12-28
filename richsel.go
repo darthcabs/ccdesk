@@ -8,6 +8,7 @@ package main
 import (
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -302,9 +303,15 @@ func (L *rlayout) end() int {
 }
 
 // paint draws the layout with an optional selection [s,e) (block-local runes).
-func (u *UI) paintLayout(gtx C, L *rlayout, styles []rstyle, s, e int, selColor color.NRGBA) {
+// paintLayout paints the lines of L that overlap [y0, y1] (layout coordinates),
+// with the selection s..e highlighted.
+func (u *UI) paintLayout(gtx C, L *rlayout, styles []rstyle, s, e int, selColor color.NRGBA, y0, y1 int) {
+	visible := func(ln rline) bool { return ln.top+ln.h >= y0 && ln.top <= y1 }
 	if s < e {
 		for _, ln := range L.lines {
+			if !visible(ln) {
+				continue
+			}
 			for i := ln.t0; i < ln.t1; i++ {
 				t := L.toks[i]
 				a, b := max(s, t.runeStart), min(e, t.runeStart+t.nRunes)
@@ -324,6 +331,9 @@ func (u *UI) paintLayout(gtx C, L *rlayout, styles []rstyle, s, e int, selColor 
 		}
 	}
 	for _, ln := range L.lines {
+		if !visible(ln) {
+			continue
+		}
 		for i := ln.t0; i < ln.t1; i++ {
 			t := L.toks[i]
 			if t.newline || len(t.glyphs) == 0 {
@@ -711,9 +721,19 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 			u.label(b.Marker, u.size, u.p.Accent, true).Layout(gtx)
 			mo.Pop()
 		}
-		to := op.Offset(textOrg).Push(gtx.Ops)
-		u.paintLayout(gtx, &b.lay, styles, max(s-b.base, 0), min(e-b.base, len(b.plain)), selCol)
-		to.Pop()
+		// paint only the text near the visible part of the transcript (a pasted
+		// log can be a million pixels tall; painting all of it every frame froze
+		// the window). Layout above is cached, and hit-testing doesn't need paint.
+		y0, y1 := math.MinInt32, math.MaxInt32
+		if u.cull {
+			margin := u.transcriptH + gtx.Dp(400) // covers the text's offset inside its item
+			y0, y1 = u.visTop-margin-(y+textOrg.Y), u.visBot+margin-(y+textOrg.Y)
+		}
+		if y1 >= 0 && y0 <= h {
+			to := op.Offset(textOrg).Push(gtx.Ops)
+			u.paintLayout(gtx, &b.lay, styles, max(s-b.base, 0), min(e-b.base, len(b.plain)), selCol, y0, y1)
+			to.Pop()
+		}
 		off.Pop()
 		b.org = textOrg.Add(image.Pt(0, y))
 		b.size = image.Pt(maxW, blockH)

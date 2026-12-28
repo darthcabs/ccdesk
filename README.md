@@ -300,7 +300,10 @@ The **Theme** button in the header, or on an account's card, opens the appearanc
 - **Omarchy themes**, when Omarchy is installed: every installed theme, or *current* to follow the
   system theme as it changes.
 
-Font and sizes are set in the config file.
+Font and sizes are set in the config file. If a font family isn't found, ccdesk uses another font
+and writes a warning to its log. Some fonts are only found by their short family name: for
+example, Nerd Fonts list "CaskaydiaMono Nerd Font" first in `fc-list`, but ccdesk needs
+"CaskaydiaMono NF".
 
 ## Configuration reference
 
@@ -407,7 +410,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
 `CCDESK_OPEN=<title>` (open a session at startup), `CCDESK_NEW=<account>`,
 `CCDESK_ACCOUNTS=1`, `CCDESK_PICKER=<account>`, `CCDESK_TESTMENU=open|reply`,
-`CCDESK_TESTCOPY=1`, `CCDESK_TESTQUOTA=1` (shows the usage details without hovering the ring), `CCDESK_TESTFIND=<text>` (starts with the find bar open on that text), `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
+`CCDESK_TESTCOPY=1`, `CCDESK_TESTQUOTA=1` (shows the usage details without hovering the ring), `CCDESK_TESTFIND=<text>` (starts with the find bar open on that text), `CCDESK_TESTLONG=<lines>` (adds a fake pasted log of that many lines to the opened session, to check that huge messages stay fast), `CCDESK_TESTFREEZE=1` (holds the UI for 7 s to exercise the watchdog), `CCDESK_TESTTICK=1` (redraws every 300 ms, as while Claude works), `CCDESK_DEBUG_LOGIN=1` (`/login` runs `claude auth status` instead).
 
 ## Limitations
 
