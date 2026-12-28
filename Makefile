@@ -21,7 +21,8 @@ install: $(BIN)
 	install -Dm644 ccdesk.desktop $(PREFIX)/share/applications/ccdesk.desktop
 	install -Dm644 assets/ccdesk.svg $(PREFIX)/share/icons/hicolor/scalable/apps/ccdesk.svg
 	-update-desktop-database $(PREFIX)/share/applications 2>/dev/null
-	-gtk-update-icon-cache -q $(PREFIX)/share/icons/hicolor 2>/dev/null
+	@# a per-user icon folder usually has no index.theme, and needs no cache
+	@if [ -f $(PREFIX)/share/icons/hicolor/index.theme ]; then gtk-update-icon-cache -q $(PREFIX)/share/icons/hicolor 2>/dev/null || true; fi
 
 ## windows: cross-compile ccdesk.exe (with icon, manifest and version info) into dist/windows
 WINDRES ?= x86_64-w64-mingw32-windres
