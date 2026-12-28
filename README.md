@@ -191,7 +191,7 @@ make install     # build ccdesk, install to ~/.local/bin with a launcher entry a
 
 Then start **ccdesk** from your app launcher, or run `ccdesk`.
 
-- `make connector` installs a pinned connector release (currently v0.118.1, x86-64 or arm64, the same version as the Windows instructions) to
+- `make connector` installs a pinned connector release (currently v0.120.1, x86-64 or arm64, the same version as the Windows instructions) to
   `~/.local/lib/claude-agent-acp/<version>` and links `current` to it. Running it again is safe.
 - `make install` respects `PREFIX` (default `~/.local`). `make uninstall` removes the binary,
   launcher entry and icon, and never touches your configuration or Claude data.
@@ -203,12 +203,12 @@ Then start **ccdesk** from your app launcher, or run `ccdesk`.
    [latest release](https://github.com/darthcabs/ccdesk/releases/latest) and extract it to a
    folder of your own, for example `C:\ccdesk`.
 2. Download the official connector,
-   [`claude-agent-acp-windows-x64.zip` v0.118.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.118.1/claude-agent-acp-windows-x64.zip),
+   [`claude-agent-acp-windows-x64.zip` v0.120.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-windows-x64.zip),
    and check it in PowerShell:
 
    ```powershell
    (Get-FileHash claude-agent-acp-windows-x64.zip).Hash
-   # 85C91056FC299783B94DBB2BF73589B8F13B5ED77320BAEFCF75F867EA39222B
+   # FEB1396B8A1D9DB2B535350752D8F5529FD6F2DA94F3D5B719B9F4B9E2522F6F
    ```
 
    Extract it into the same folder, so `claude-agent-acp.exe` and `claude.exe` sit next to
