@@ -453,7 +453,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `acctpick.go` | the + New session button and its color drop |
 | `codex.go` | what differs for Codex accounts (connector, quota labels, steering) |
 | `newcfg.go` | the settings a new session starts with |
-| `flow.go`, `sideresize.go` | sidebar account rows, dragging the sidebar's edge |
+| `filter.go`, `sideresize.go` | the session list's account filter, dragging the sidebar's edge |
 | `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |
 | `ui.go` | window layout: sidebar, conversation, message box, menus |

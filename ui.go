@@ -533,53 +533,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 				if !multi {
 					return D{}
 				}
-				// "All", or an account's pill: just its color, the same as the drop above
-				chip := func(btn *widget.Clickable, txt string, on bool, acc color.NRGBA) layout.Widget {
-					return func(gtx C) D {
-						return btn.Layout(gtx, func(gtx C) D {
-							pointer.CursorPointer.Add(gtx.Ops)
-							fg := u.p.Dim
-							in := func(gtx C) D {
-								return layout.Inset{Top: 3, Bottom: 3, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
-									l := u.label("All", u.size*0.78, fg, on)
-									if txt == "" { // as tall as "All"
-										m := op.Record(gtx.Ops)
-										d := l.Layout(gtx)
-										m.Stop()
-										s := gtx.Dp(12)
-										d.Size.X = s + gtx.Dp(8)
-										off := op.Offset(image.Pt(gtx.Dp(4), (d.Size.Y-s)/2)).Push(gtx.Ops)
-										fillRect(gtx, acc, image.Pt(s, s), s/2)
-										off.Pop()
-										return D{Size: d.Size}
-									}
-									return l.Layout(gtx)
-								})
-							}
-							if on {
-								fg = u.p.Fg
-								line := u.p.Fg
-								if acc.A != 0 {
-									line = acc
-								}
-								return borderBox(gtx, line, 12, 1.5, func(gtx C) D { return bgBox(gtx, u.p.Sel, 12, in) })
-							}
-							c := withAlpha(u.p.Dim, 0x50)
-							if btn.Hovered() {
-								c = u.p.Dim
-							}
-							return borderBox(gtx, c, 12, 1, in)
-						})
-					}
-				}
-				filter := func(gtx C) D {
-					return layout.Inset{Top: 3, Bottom: 3, Right: 3}.Layout(gtx, u.label("Filter:", u.size*0.78, u.p.Dim, false).Layout)
-				}
-				chips := []layout.Widget{filter, chip(&u.filterAll, "All", u.filterIdx == -1, color.NRGBA{})}
-				for _, a := range app.accounts {
-					chips = append(chips, chip(&a.filter, "", u.filterIdx == a.Idx, a.Pal.Accent))
-				}
-				return flow(gtx, gtx.Dp(5), chips)
+				return u.layoutFilter(gtx)
 			}),
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
 			// search, with the refresh button beside it
@@ -599,7 +553,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
 			// session list
 			layout.Flexed(1, func(gtx C) D {
-				l := material.List(u.th, &u.sideList)
+				l := u.scrollList(&u.sideList)
 				l.AnchorStrategy = material.Overlay
 				return l.Layout(gtx, len(rows), func(gtx C, i int) D {
 					return u.sessionRow(gtx, rows[i])
@@ -939,11 +893,14 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 		u.liveItem = s.last()
 	}
 	u.scrollToMatch(gtx, s)
+	// Where the last frame ended up. Don't read s.list.Position while the list
+	// lays out: pinned to the end, it starts every frame by resetting it.
+	pos := s.list.Position
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx C) D {
-			l := material.List(u.th, &s.list)
+			l := u.scrollList(&s.list)
 			l.AnchorStrategy = material.Overlay
-			return l.Layout(gtx, n+extra, func(gtx C, i int) D {
+			d := l.Layout(gtx, n+extra, func(gtx C, i int) D {
 				return u.centered(gtx, func(gtx C) D {
 					if i >= n {
 						return u.layoutWorking(gtx, s)
@@ -951,14 +908,19 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 					// The first visible item is scrolled up by Offset; later ones
 					// start inside the view, so their visible part is within [0, H).
 					u.cull, u.visTop = true, 0
-					if i == s.list.Position.First {
-						u.visTop = s.list.Position.Offset
+					if i == pos.First {
+						u.visTop = pos.Offset
 					}
 					u.visBot = u.visTop + u.transcriptH
 					defer func() { u.cull = false }()
 					return u.layoutItem(gtx, s.Items[i])
 				})
 			})
+			if now := s.list.Position; now.First != pos.First || now.Offset != pos.Offset {
+				// moved: what was skipped as off-screen may be in view now
+				gtx.Execute(op.InvalidateCmd{})
+			}
+			return d
 		}),
 		layout.Stacked(func(gtx C) D {
 			if u.app.toast == "" || time.Now().After(u.app.toastUntil) {
@@ -1889,7 +1851,7 @@ func (u *UI) layoutPicker(gtx C) D {
 				)
 			}),
 			layout.Flexed(1, func(gtx C) D {
-				l := material.List(u.th, &u.pickerList)
+				l := u.scrollList(&u.pickerList)
 				return l.Layout(gtx, len(rows), func(gtx C, i int) D { return rows[i](gtx) })
 			}),
 		)
@@ -1964,6 +1926,14 @@ func floatAbove(gtx C, gap int, w layout.Widget) {
 	call.Add(gtx.Ops)
 	off.Pop()
 	op.Defer(gtx.Ops, m2.Stop())
+}
+
+// scrollList is a list with a faint scroll bar that shows up under the pointer.
+func (u *UI) scrollList(state *widget.List) material.ListStyle {
+	l := material.List(u.th, state)
+	l.Indicator.Color = mix(u.p.Bg, u.p.Fg, 0.16)
+	l.Indicator.HoverColor = mix(u.p.Bg, u.p.Fg, 0.45)
+	return l
 }
 
 func (u *UI) popupBox(gtx C, w layout.Widget) D {

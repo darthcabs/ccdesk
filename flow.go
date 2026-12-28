@@ -1,7 +1,6 @@
 package main
 
-// Row layout for the sidebar's filter chips, which have to fit any number of
-// accounts.
+// Row layout for a message box's option menus, which wrap in a narrow window.
 
 import (
 	"image"
@@ -9,12 +8,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 )
-
-// flow lays widgets out left to right at their natural size, wrapping whole
-// widgets onto a new row when the next one doesn't fit.
-func flow(gtx C, gap int, items []layout.Widget) D {
-	return wrapRow(gtx, gap, gap, items)
-}
 
 // wrapRow lays out widgets left to right, starting a new line when the next
 // one doesn't fit in the available width.

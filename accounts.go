@@ -378,7 +378,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 				return layout.Inset{Bottom: 10}.Layout(gtx, u.label(sc.err, u.size*0.85, u.p.Red, true).Layout)
 			}),
 			layout.Flexed(1, func(gtx C) D {
-				l := material.List(u.th, &sc.list)
+				l := u.scrollList(&sc.list)
 				return l.Layout(gtx, len(sc.drafts)+1, func(gtx C, i int) D {
 					return u.centered(gtx, func(gtx C) D {
 						if i == len(sc.drafts) {
