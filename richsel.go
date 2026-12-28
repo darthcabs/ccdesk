@@ -369,6 +369,7 @@ type rblock struct {
 	Spans  []rspan
 	plain  []rune
 	sig    string
+	tbl    *rtable // mdTable only: its cells; lay then only holds the size
 
 	lay    rlayout
 	layKey [3]int
@@ -424,7 +425,10 @@ func (m *msgText) setSource(src string, raw bool) {
 		for _, b := range parseMarkdown(src) {
 			var spans []rspan
 			switch b.Kind {
-			case mdCode, mdTable:
+			case mdTable:
+				nb = append(nb, newTableBlock(b.Rows, b.Align))
+				continue
+			case mdCode:
 				spans = []rspan{{Text: strings.ReplaceAll(b.Text, "\t", "    "), Code: true}}
 			case mdRule:
 			default:
@@ -442,6 +446,7 @@ func (m *msgText) setSource(src string, raw bool) {
 	for i, b := range nb {
 		if o := old[b.sig]; o != nil {
 			nb[i] = o
+			delete(old, b.sig) // two identical blocks each need their own
 		}
 	}
 	m.blocks = nb
@@ -515,6 +520,9 @@ func (m *msgText) hit(p image.Point) int {
 			if p.Y < b.org.Y-gtxSlack && i > 0 {
 				return b.base
 			}
+			if b.tbl != nil {
+				return b.base + b.tbl.hit(p.Sub(b.org))
+			}
 			return b.base + b.lay.hit(p.Sub(b.org))
 		}
 	}
@@ -547,6 +555,10 @@ func (m *msgText) wordAt(idx int) (int, int) {
 func (m *msgText) blockAt(idx int) (int, int) {
 	for _, b := range m.blocks {
 		if idx >= b.base && idx <= b.base+len(b.plain) {
+			if b.tbl != nil { // a table's cell
+				s, e := b.tbl.cellAt(idx - b.base)
+				return b.base + s, b.base + e
+			}
 			return b.base, b.base + len(b.plain)
 		}
 	}
@@ -570,13 +582,13 @@ func (u *UI) blockStyles(b *rblock, raw bool) ([]string, []rstyle) {
 			st.Color = p.Bright
 		case mdQuote:
 			st.Color = p.Dim
-		case mdCode, mdTable:
+		case mdCode:
 			st.Font = u.font(false, false, true)
 		}
 		if raw {
 			st.Color = p.Bright
 		}
-		if s.Code && b.Kind != mdCode && b.Kind != mdTable {
+		if s.Code && b.Kind != mdCode {
 			st.Font = u.font(false, false, true)
 			st.Size = size * 1.06
 			st.Color = p.Magenta
@@ -683,7 +695,7 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 		textW := maxW
 		pad := 0
 		switch b.Kind {
-		case mdCode, mdTable:
+		case mdCode:
 			pad = gtx.Dp(10)
 			textOrg = image.Pt(pad, pad)
 			textW = maxW - 2*pad
@@ -696,10 +708,18 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 			textW = maxW - textOrg.X
 		}
 		textW = max(textW, gtx.Dp(40))
-		texts, styles := u.blockStyles(b, m.plain)
+		var texts []string
+		var styles []rstyle
+		if b.tbl == nil {
+			texts, styles = u.blockStyles(b, m.plain)
+		}
 		lk := [3]int{textW, int(gtx.Metric.PxPerSp * 1000), int(u.size * 100)}
 		if b.layKey != lk {
-			b.lay = u.buildLayout(gtx, texts, styles, textW, 1.3)
+			if b.tbl != nil {
+				b.lay = rlayout{size: u.layoutTable(gtx, b.tbl, textW)}
+			} else {
+				b.lay = u.buildLayout(gtx, texts, styles, textW, 1.3)
+			}
 			b.layKey = lk
 		}
 		h := b.lay.size.Y
@@ -709,7 +729,7 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 		blockH := h + 2*pad
 		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		switch b.Kind {
-		case mdCode, mdTable:
+		case mdCode:
 			fillRect(gtx, u.p.Deep, image.Pt(maxW, blockH), gtx.Dp(6))
 		case mdQuote:
 			fillRect(gtx, u.p.Muted, image.Pt(gtx.Dp(3), blockH), 0)
@@ -731,7 +751,12 @@ func (u *UI) layoutMsgText(gtx C, m *msgText) D {
 		}
 		if y1 >= 0 && y0 <= h {
 			to := op.Offset(textOrg).Push(gtx.Ops)
-			u.paintLayout(gtx, &b.lay, styles, max(s-b.base, 0), min(e-b.base, len(b.plain)), selCol, y0, y1)
+			a, z := max(s-b.base, 0), min(e-b.base, len(b.plain))
+			if b.tbl != nil {
+				u.paintTable(gtx, b.tbl, b.lay.size, a, z, selCol, y0, y1)
+			} else {
+				u.paintLayout(gtx, &b.lay, styles, a, z, selCol, y0, y1)
+			}
 			to.Pop()
 		}
 		off.Pop()

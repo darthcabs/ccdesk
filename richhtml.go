@@ -41,7 +41,9 @@ func (m *msgText) rangeHTML(s, e int) string {
 			lvl := min(max(b.Level, 1)+1, 6) // h1 is huge in chat apps
 			t := "h" + string(rune('0'+lvl))
 			writeAll(&sb, "<", t, ">", inner, "</", t, ">")
-		case mdCode, mdTable:
+		case mdTable:
+			sb.WriteString(b.tbl.html(a, z))
+		case mdCode:
 			writeAll(&sb, `<pre><code>`, html.EscapeString(string(b.plain[a:z])), `</code></pre>`)
 		case mdQuote:
 			writeAll(&sb, "<blockquote>", nl2br(inner), "</blockquote>")

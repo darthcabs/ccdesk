@@ -24,6 +24,8 @@ type mdBlock struct {
 	Level  int    // heading level, or list indent depth
 	Marker string // list marker ("•" or "1.")
 	Text   string
+	Rows   [][]string // table cells, header first
+	Align  string     // table columns: l, c, r
 }
 
 func parseMarkdown(src string) []mdBlock {
@@ -75,7 +77,8 @@ func parseMarkdown(src string) []mdBlock {
 				rows = append(rows, strings.TrimSpace(lines[i]))
 			}
 			i--
-			out = append(out, mdBlock{Kind: mdTable, Text: formatTable(rows)})
+			cells, align := parseTable(rows)
+			out = append(out, mdBlock{Kind: mdTable, Rows: cells, Align: align})
 		case strings.HasPrefix(trim, ">"):
 			flush()
 			var q []string
@@ -124,55 +127,6 @@ func listItem(trim string) (marker, rest string, ok bool) {
 		return trim[:j+1], strings.TrimSpace(trim[j+2:]), true
 	}
 	return "", "", false
-}
-
-func formatTable(rows []string) string {
-	var cells [][]string
-	for _, r := range rows {
-		r = strings.Trim(r, "|")
-		parts := strings.Split(r, "|")
-		sep := true
-		for k := range parts {
-			parts[k] = strings.TrimSpace(stripInline(parts[k]))
-			if strings.Trim(parts[k], ":- ") != "" {
-				sep = false
-			}
-		}
-		if sep {
-			continue
-		}
-		cells = append(cells, parts)
-	}
-	var widths []int
-	for _, r := range cells {
-		for k, c := range r {
-			for len(widths) <= k {
-				widths = append(widths, 0)
-			}
-			if n := len([]rune(c)); n > widths[k] {
-				widths[k] = n
-			}
-		}
-	}
-	var sb strings.Builder
-	for ri, r := range cells {
-		for k, c := range r {
-			sb.WriteString(c)
-			if k < len(r)-1 {
-				sb.WriteString(strings.Repeat(" ", widths[k]-len([]rune(c))+2))
-			}
-		}
-		sb.WriteByte('\n')
-		if ri == 0 && len(cells) > 1 {
-			total := 0
-			for _, w := range widths {
-				total += w + 2
-			}
-			sb.WriteString(strings.Repeat("─", total-2))
-			sb.WriteByte('\n')
-		}
-	}
-	return strings.TrimRight(sb.String(), "\n")
 }
 
 // Inline spans

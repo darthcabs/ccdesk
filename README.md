@@ -457,7 +457,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `quota.go`, `find.go`, `cli.go` | usage ring, Ctrl+F, Open in the agent's CLI |
 | `model.go` | accounts, sessions, conversation state and ACP updates |
 | `ui.go` | window layout: sidebar, conversation, message box, menus |
-| `richsel.go`, `markdown.go`, `richhtml.go` | Markdown parsing, selectable rich text, HTML copy |
+| `richsel.go`, `markdown.go`, `table.go`, `richhtml.go` | Markdown parsing, selectable rich text, tables, HTML copy |
 | `accounts.go`, `auth.go` | Accounts screen, `/login` and `/logout` |
 | `palette.go`, `omtheme.go` | built-in themes, accents, Omarchy themes |
 | `ctxmenu.go`, `clip_*.go` | right-click menu, image clipboard |
