@@ -79,6 +79,36 @@ func useBundledAgents() {
 	}
 }
 
+const fontsKey = `Software\Microsoft\Windows NT\CurrentVersion\Fonts`
+
+// registeredFonts lists the font files apps have registered from their own
+// folders, in a subkey per app. Windows Terminal brings Cascadia Mono that way,
+// so on Windows 11 it isn't in any font folder.
+func registeredFonts() []string {
+	return append(fontFiles(registry.CURRENT_USER, fontsKey), fontFiles(registry.LOCAL_MACHINE, fontsKey)...)
+}
+
+// fontFiles returns the full paths among a Fonts key's values and its subkeys'.
+// Bare file names are in the Windows font folder, which Gio scans itself.
+func fontFiles(root registry.Key, path string) (files []string) {
+	k, err := registry.OpenKey(root, path, registry.READ)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, _ := k.ReadValueNames(-1)
+	for _, n := range names {
+		if v, _, err := k.GetStringValue(n); err == nil && filepath.IsAbs(v) {
+			files = append(files, v)
+		}
+	}
+	subs, _ := k.ReadSubKeyNames(-1)
+	for _, s := range subs {
+		files = append(files, fontFiles(root, path+`\`+s)...)
+	}
+	return files
+}
+
 // noConsole keeps a console program started by ccdesk (a GUI app, so it has no
 // console to share) from flashing up a console window of its own.
 func noConsole(cmd *exec.Cmd) {

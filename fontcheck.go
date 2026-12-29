@@ -6,13 +6,17 @@ import (
 	"os"
 	"strings"
 
+	"gioui.org/font"
+	"gioui.org/font/opentype"
 	"gioui.org/layout"
 	"gioui.org/widget"
 	"github.com/go-text/typesetting/fontscan"
 )
 
-// warnMissingFonts logs each configured font family that Gio won't find and
-// returns them, so the UI can show a warning too.
+// findFonts looks for the configured font families. Gio only scans the font
+// folders, so for a family that isn't there it loads the files other apps have
+// registered with the system (extra, for Gio's shaper). It logs and returns the
+// families still missing, so the UI can show a warning too.
 // Gio silently falls back to another font when a family is missing, so a
 // mistyped name would otherwise go unnoticed. A common trap: fontconfig
 // (fc-list) shows the typographic name first ("CaskaydiaMono Nerd Font"),
@@ -21,15 +25,15 @@ import (
 // It runs before the shaper is created and uses the same index cache, so
 // Gio reuses the fresh index instead of rescanning. families may hold
 // comma-separated lists, like a font.Typeface.
-func warnMissingFonts(families ...string) (missing []string) {
+func findFonts(families ...string) (extra []font.FontFace, missing []string) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
-		return nil // Gio would skip system fonts too; nothing useful to check
+		return nil, nil // Gio would skip system fonts too; nothing useful to check
 	}
 	fm := fontscan.NewFontMap(log.New(io.Discard, "", 0))
 	if err := fm.UseSystemFonts(cacheDir); err != nil {
 		log.Printf("font check: could not load system fonts: %v", err)
-		return nil
+		return nil, nil
 	}
 	for _, list := range families {
 		for _, fam := range strings.Split(list, ",") {
@@ -39,13 +43,50 @@ func warnMissingFonts(families ...string) (missing []string) {
 			}
 			if _, ok := fm.FindSystemFont(fam); !ok {
 				missing = append(missing, fam)
-				log.Printf("font check: font family %q not found; another font will be used instead. "+
-					"Check the name in %s (some fonts need their short family name, e.g. \"CaskaydiaMono NF\")",
-					fam, configPath())
 			}
 		}
 	}
-	return missing
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	extra, missing = loadFamilies(registeredFonts(), missing)
+	for _, fam := range missing {
+		log.Printf("font check: font family %q not found; another font will be used instead. "+
+			"Check the name in %s (some fonts need their short family name, e.g. \"CaskaydiaMono NF\")",
+			fam, configPath())
+	}
+	return extra, missing
+}
+
+// loadFamilies loads the faces of the wanted families from font files, and
+// returns the families none of the files has.
+func loadFamilies(files, families []string) (faces []font.FontFace, missing []string) {
+	found := map[string]bool{}
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		ffs, err := opentype.ParseCollection(b)
+		if err != nil {
+			continue
+		}
+		for _, ff := range ffs {
+			for _, fam := range families {
+				if strings.EqualFold(string(ff.Font.Typeface), fam) {
+					faces = append(faces, ff)
+					found[fam] = true
+					break
+				}
+			}
+		}
+	}
+	for _, fam := range families {
+		if !found[fam] {
+			missing = append(missing, fam)
+		}
+	}
+	return faces, missing
 }
 
 // withFontWarning draws w (the conversation panel), then floats a card across

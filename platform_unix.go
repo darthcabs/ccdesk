@@ -44,6 +44,9 @@ func connectorPath(p string) string { return expandHome(p) }
 // useBundledAgents adds the programs in the agents folder to PATH (Windows only).
 func useBundledAgents() {}
 
+// registeredFonts lists font files registered outside the font folders (Windows only).
+func registeredFonts() []string { return nil }
+
 // noConsole keeps a child process from opening a console window (Windows only).
 func noConsole(*exec.Cmd) {}
 

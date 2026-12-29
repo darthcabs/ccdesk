@@ -136,8 +136,9 @@ type UI struct {
 func newUI(app *App) *UI {
 	u := &UI{app: app, filterIdx: -1, themeBtns: map[string]*widget.Clickable{}, palCache: map[string]Palette{},
 		ddBtns: map[string]*widget.Clickable{}, ddItems: map[string]*widget.Clickable{}}
-	u.fontWarn = warnMissingFonts(app.cfg.Font, app.cfg.MonoFont)
-	u.shaper = text.NewShaper()
+	var extraFonts []font.FontFace
+	extraFonts, u.fontWarn = findFonts(app.cfg.Font, app.cfg.MonoFont)
+	u.shaper = text.NewShaper(text.WithCollection(extraFonts))
 	u.th = material.NewTheme()
 	u.th.Shaper = u.shaper
 	u.sans = font.Typeface(app.cfg.Font + symbolFallback)
