@@ -20,6 +20,7 @@ func main() {
 	setupLogging()
 	go dumpOnSignal()
 	log.Printf("ccdesk starting (pid %d)", os.Getpid())
+	useBundledAgents()
 	cfg := loadConfig()
 	a := &App{cfg: cfg, sessions: map[string]*Session{}}
 	for i := range a.cfg.Accounts {

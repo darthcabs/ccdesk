@@ -21,9 +21,10 @@ import (
 const (
 	defaultFont     = "Segoe UI"
 	defaultMonoFont = "Cascadia Mono" // Windows 11; Gio falls back to Consolas & co. on 10
-	// defaultConnector is looked up next to ccdesk.exe (claude.exe goes there too).
+	// The default connectors are looked up in the agents folder, then beside
+	// ccdesk.exe (see agentdirs.go). claude.exe goes next to its connector.
 	defaultConnector      = "claude-agent-acp.exe"
-	defaultCodexConnector = `codex-acp\dist\index.js` // beside ccdesk.exe
+	defaultCodexConnector = `codex-acp\dist\index.js`
 )
 
 // localAppData is %LOCALAPPDATA%, falling back to the home folder's AppData\Local.
@@ -53,16 +54,29 @@ func configDir() string {
 }
 
 // connectorPath resolves the configured connector: a bare name or relative
-// path is taken relative to ccdesk.exe's folder.
+// path is looked up in the agents folder, then in ccdesk.exe's own folder.
 func connectorPath(p string) string {
 	p = expandHome(p)
 	if filepath.IsAbs(p) {
 		return p
 	}
 	if exe, err := os.Executable(); err == nil {
-		return filepath.Join(filepath.Dir(exe), p)
+		return bundledPath(filepath.Dir(exe), p)
 	}
 	return p
+}
+
+// useBundledAgents puts the programs in the agents folder beside ccdesk.exe on
+// PATH, for ccdesk and the agents it starts.
+func useBundledAgents() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	old := os.Getenv("PATH")
+	if p := withBundledAgents(old, filepath.Dir(exe)); p != old {
+		os.Setenv("PATH", p)
+	}
 }
 
 // noConsole keeps a console program started by ccdesk (a GUI app, so it has no

@@ -215,9 +215,23 @@ Then start **ccdesk** from your app launcher, or run `ccdesk`.
    # FEB1396B8A1D9DB2B535350752D8F5529FD6F2DA94F3D5B719B9F4B9E2522F6F
    ```
 
-   Extract it into the same folder, so `claude-agent-acp.exe` and `claude.exe` sit next to
-   `ccdesk.exe`.
+   Extract it into `agents\claude` in that folder, so `claude-agent-acp.exe` and `claude.exe`
+   sit together there. (Beside `ccdesk.exe`, as in older versions, works too.)
 3. Start `ccdesk.exe`, and pin it to Start or the taskbar if you like.
+
+**Codex and Antigravity** can be portable too, with nothing to install: put their programs in the
+`agents` folder. Copies already on `PATH` are used first.
+
+```text
+C:\ccdesk\
+  ccdesk.exe
+  agents\
+    claude\        claude-agent-acp.exe and claude.exe
+    codex\         the codex-package archive from Codex's releases (bin\codex.exe, ...),
+                   node.exe from the Node.js zip, and
+                   codex-acp\ (the codex-acp npm package, with dist\index.js)
+    antigravity\   antigravity.exe from Antigravity CLI's releases, renamed to agy.exe
+```
 
 ccdesk.exe isn't code-signed, so Windows SmartScreen may warn on first start: choose **More info**
 → **Run anyway**. To use a connector elsewhere, set `connector` in the config to its full path.
@@ -454,6 +468,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `agents.go` | what differs for Antigravity accounts (`agy acp`, usage, login, rename/remove) |
 | `acctpick.go` | the + New session button and its color drop |
 | `codex.go` | what differs for Codex accounts (connector, quota labels, steering) |
+| `agentdirs.go` | the `agents` folder beside ccdesk.exe (Windows) |
 | `newcfg.go` | the settings a new session starts with |
 | `toolinput.go` | tool calls' arguments as readable text, for tool and permission cards |
 | `compact.go` | the "Conversation compacted" line |

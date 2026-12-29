@@ -41,6 +41,9 @@ func configDir() string {
 // connectorPath resolves the configured connector binary.
 func connectorPath(p string) string { return expandHome(p) }
 
+// useBundledAgents adds the programs in the agents folder to PATH (Windows only).
+func useBundledAgents() {}
+
 // noConsole keeps a child process from opening a console window (Windows only).
 func noConsole(*exec.Cmd) {}
 
