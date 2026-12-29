@@ -211,10 +211,8 @@ type shaperImpl struct {
 	}
 	parser parser
 
-	// ccdesk: the color emoji font (see ccdesk_emoji.go) and the current query.
-	emoji       *font.Face
-	emojiLooked bool
-	query       fontscan.Query
+	// ccdesk: the color emoji font, see ccdesk_emoji.go.
+	emoji *font.Face
 
 	// Shaping and wrapping state.
 	shaper        shaping.HarfbuzzShaper
@@ -246,7 +244,7 @@ func (d debugLogger) Printf(format string, args ...any) {
 	}
 }
 
-func newShaperImpl(systemFonts bool, collection []FontFace) *shaperImpl {
+func newShaperImpl(systemFonts bool, collection []FontFace, emoji FontFace) *shaperImpl {
 	var shaper shaperImpl
 	shaper.logger = newDebugLogger()
 	shaper.fontMap = fontscan.NewFontMap(shaper.logger)
@@ -264,6 +262,10 @@ func newShaperImpl(systemFonts bool, collection []FontFace) *shaperImpl {
 	for _, f := range collection {
 		shaper.Load(f)
 		shaper.defaultFaces = append(shaper.defaultFaces, string(f.Font.Typeface))
+	}
+	if emoji.Face != nil {
+		shaper.emoji = emoji.Face.Face()
+		shaper.addFace(shaper.emoji, emoji.Font)
 	}
 	shaper.shaper.SetFontCacheSize(32)
 	return &shaper
@@ -322,7 +324,7 @@ func (s *shaperImpl) shapeText(ppem fixed.Int26_6, lc system.Locale, txt []rune)
 		// the empty string contains no runes.
 		input.Face = s.faces[0]
 	}
-	inputs := s.splitEmojiSpaces(s.joinKeycaps(s.segmenter.Split(input, s)))
+	inputs := s.splitEmojiSpaces(s.joinEmojis(s.segmenter.Split(input, s)))
 	// Shape all inputs.
 	if needed := len(inputs) - len(s.outScratchBuf); needed > 0 {
 		s.outScratchBuf = slices.Grow(s.outScratchBuf, needed)
@@ -330,7 +332,11 @@ func (s *shaperImpl) shapeText(ppem fixed.Int26_6, lc system.Locale, txt []rune)
 	s.outScratchBuf = s.outScratchBuf[:0]
 	for _, input := range inputs {
 		if input.Face != nil {
-			s.outScratchBuf = append(s.outScratchBuf, s.shaper.Shape(input))
+			out := s.shaper.Shape(input)
+			if input.Face == s.emoji {
+				out.LineBounds = s.emojiLineBounds(input, out.LineBounds)
+			}
+			s.outScratchBuf = append(s.outScratchBuf, out)
 		} else {
 			s.outScratchBuf = append(s.outScratchBuf, shaping.Output{
 				// Use the text size as the advance of the entire fake run so that
@@ -403,11 +409,10 @@ func (s *shaperImpl) shapeAndWrapText(params Parameters, txt []rune) (_ []shapin
 			families = parsed
 		}
 	}
-	s.query = fontscan.Query{
+	s.fontMap.SetQuery(fontscan.Query{
 		Families: families,
 		Aspect:   opentype.FontToDescription(params.Font).Aspect,
-	}
-	s.fontMap.SetQuery(s.query)
+	})
 	if wc.TruncateAfterLines > 0 {
 		if len(params.Truncator) == 0 {
 			params.Truncator = "…"

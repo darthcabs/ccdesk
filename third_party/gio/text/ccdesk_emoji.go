@@ -2,27 +2,24 @@
 
 package text
 
-// ccdesk: color emoji. The font map's fallback doesn't reach a color emoji font
-// unless a typeface names it, and naming it would also draw symbols such as ⚙
-// as pictures and take spaces from it, which are as wide as an emoji there.
+// ccdesk: color emoji, all from the one font given with WithEmojiFont. It isn't
+// one of the font map's, as it would also draw symbols such as ⚙ as pictures and
+// take spaces from it, which are as wide as an emoji there.
 
 import (
 	"slices"
+	"strings"
 	"unicode"
 
 	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/fontscan"
 	"github.com/go-text/typesetting/shaping"
 )
-
-// emojiFamilies are the color emoji fonts looked for, best first.
-var emojiFamilies = []string{"Noto Color Emoji", "Twitter Color Emoji", "Twemoji", "JoyPixels"}
 
 // emojiTable has the characters shown as emoji by default (Unicode's
 // Emoji_Presentation), and all of the pictograph blocks.
 var emojiTable = &unicode.RangeTable{
 	R16: []unicode.Range16{
-		{0x20e3, 0x20e3, 1}, // keycap, see joinKeycaps
+		{0x20e3, 0x20e3, 1}, // keycap, see joinEmojis
 		{0x231a, 0x231b, 1}, {0x23e9, 0x23ec, 1}, {0x23f0, 0x23f0, 1}, {0x23f3, 0x23f3, 1},
 		{0x25fd, 0x25fe, 1}, {0x2614, 0x2615, 1}, {0x2648, 0x2653, 1}, {0x267f, 0x267f, 1},
 		{0x2693, 0x2693, 1}, {0x26a1, 0x26a1, 1}, {0x26aa, 0x26ab, 1}, {0x26bd, 0x26be, 1},
@@ -36,25 +33,9 @@ var emojiTable = &unicode.RangeTable{
 	R32: []unicode.Range32{{0x1f000, 0x1faff, 1}},
 }
 
-// emojiFace is the color emoji font's face, looked up the first time it's
-// needed; nil if there's none.
-func (s *shaperImpl) emojiFace() *font.Face {
-	if s.emojiLooked {
-		return s.emoji
-	}
-	s.emojiLooked = true
-	defer s.fontMap.SetQuery(s.query)
-	for _, family := range emojiFamilies {
-		if _, ok := s.fontMap.FindSystemFont(family); !ok {
-			continue
-		}
-		s.fontMap.SetQuery(fontscan.Query{Families: []string{family}})
-		if face := s.fontMap.ResolveFace('😀'); hasGlyph(face, '😀') {
-			s.emoji = face
-			break
-		}
-	}
-	return s.emoji
+// WithEmojiFont sets the font that emojis are drawn with.
+func WithEmojiFont(f FontFace) ShaperOption {
+	return func(s *Shaper) { s.config.emoji = f }
 }
 
 func hasGlyph(face *font.Face, r rune) bool {
@@ -69,63 +50,134 @@ func hasGlyph(face *font.Face, r rune) bool {
 // emoji and for anything else that only it has.
 func (s *shaperImpl) resolveFace(r rune) *font.Face {
 	if unicode.Is(emojiTable, r) {
-		if e := s.emojiFace(); hasGlyph(e, r) {
-			return e
+		if hasGlyph(s.emoji, r) {
+			return s.emoji
 		}
 	}
 	face := s.fontMap.ResolveFace(r)
 	if !hasGlyph(face, r) {
-		if e := s.emojiFace(); hasGlyph(e, r) {
-			return e
+		if hasGlyph(s.emoji, r) {
+			return s.emoji
 		}
 	}
 	return face
 }
 
-// joinKeycaps moves the digit of a keycap emoji (1️⃣: digit, variation selector,
-// U+20E3) into the emoji run that starts with its U+20E3.
-func (s *shaperImpl) joinKeycaps(inputs []shaping.Input) []shaping.Input {
-	for i := 1; i < len(inputs); i++ {
-		prev, in := &inputs[i-1], &inputs[i]
-		if s.emoji == nil || in.Face != s.emoji || prev.RunEnd != in.RunStart || in.Text[in.RunStart] != '\u20e3' {
-			continue
-		}
-		start := in.RunStart - 1
-		if start > prev.RunStart && in.Text[start] == '\ufe0f' {
-			start--
-		}
-		if r := in.Text[start]; start < prev.RunStart || !(r >= '0' && r <= '9' || r == '#' || r == '*') {
-			continue
-		}
-		prev.RunEnd, in.RunStart = start, start
+// joinEmojis puts each emoji made of several characters in a single run of the
+// emoji font. The segmenter picks a font for one character at a time, so it
+// breaks emojis at the characters that are plain text by themselves: the sign
+// in 🤷‍♂️, the heart in ❤️‍🔥, the digit in 1️⃣.
+func (s *shaperImpl) joinEmojis(inputs []shaping.Input) []shaping.Input {
+	if len(inputs) == 0 {
+		return inputs
 	}
-	return slices.DeleteFunc(inputs, func(in shaping.Input) bool { return in.RunStart == in.RunEnd && len(inputs) > 1 })
+	text, end := inputs[0].Text, inputs[len(inputs)-1].RunEnd
+	var out []shaping.Input
+	next := 0 // the input holding the position, whose RunStart moves along
+	for i := inputs[0].RunStart; i < end; {
+		stop, emoji := emojiSequence(text[:end], i)
+		if !emoji || !hasGlyph(s.emoji, text[i]) {
+			i = stop
+			continue
+		}
+		for next < len(inputs) && inputs[next].RunEnd <= i {
+			out = append(out, inputs[next])
+			next++
+		}
+		joined := inputs[next]
+		if joined.Face == s.emoji && joined.RunEnd >= stop {
+			i = stop // already whole
+			continue
+		}
+		if joined.RunStart < i {
+			before := joined
+			before.RunEnd = i
+			out = append(out, before)
+		}
+		joined.RunStart, joined.RunEnd, joined.Face = i, stop, s.emoji
+		out = append(out, joined)
+		for next < len(inputs) && inputs[next].RunEnd <= stop {
+			next++
+		}
+		if next < len(inputs) {
+			inputs[next].RunStart = max(inputs[next].RunStart, stop)
+		}
+		i = stop
+	}
+	return append(out, inputs[next:]...)
 }
 
-// splitEmojiSpaces gives the spaces in emoji runs the text's own font.
+// emojiSequence is the end of the character or emoji that starts at i, and
+// whether it's an emoji that has to be looked at as a whole.
+// https://www.unicode.org/reports/tr51/#EBNF_and_Regex
+func emojiSequence(text []rune, i int) (end int, emoji bool) {
+	const (
+		joiner     = '\u200d'
+		asEmoji    = '\ufe0f'
+		keycap     = '\u20e3'
+		skinFirst  = '\U0001f3fb'
+		skinLast   = '\U0001f3ff'
+		tagFirst   = '\U000e0020'
+		tagLast    = '\U000e007f'
+		textDigits = "0123456789#*"
+	)
+	at := func(i int) rune {
+		if i < len(text) {
+			return text[i]
+		}
+		return 0
+	}
+	single := true
+	for {
+		base := at(i)
+		i++
+		styled := at(i) == asEmoji
+		if styled {
+			i++
+		}
+		if strings.ContainsRune(textDigits, base) {
+			if at(i) == keycap {
+				return i + 1, true
+			}
+			return i, false
+		}
+		if r := at(i); r >= skinFirst && r <= skinLast {
+			styled = true
+			i++
+		}
+		for r := at(i); r >= tagFirst && r <= tagLast; r = at(i) {
+			i++
+		}
+		emoji = emoji || styled || unicode.Is(emojiTable, base)
+		if at(i) != joiner || i+1 >= len(text) {
+			// by itself, an emoji already has its font
+			return i, emoji && (styled || !single)
+		}
+		single = false
+		i++
+	}
+}
+
+// splitEmojiSpaces gives the spaces in and right after emoji runs the text's own
+// font. The segmenter leaves a space in the font of what's before it, which is
+// the emoji font or, after an emoji that joinEmojis moved there, a symbol font.
 func (s *shaperImpl) splitEmojiSpaces(inputs []shaping.Input) []shaping.Input {
 	isSpace := func(r rune) bool { return r == ' ' || r == '\u00a0' || r == '\t' }
-	needed := false
-	for _, in := range inputs {
-		if s.emoji != nil && in.Face == s.emoji {
-			for _, r := range in.Text[in.RunStart:in.RunEnd] {
-				needed = needed || isSpace(r)
-			}
-		}
-	}
-	if !needed {
+	isEmoji := func(in shaping.Input) bool { return s.emoji != nil && in.Face == s.emoji }
+	if !slices.ContainsFunc(inputs, isEmoji) {
 		return inputs
 	}
 	textFace := s.ResolveFace(' ')
 	var out []shaping.Input
-	for _, in := range inputs {
-		if in.Face != s.emoji {
+	for i, in := range inputs {
+		emoji := isEmoji(in)
+		if !emoji && (i == 0 || !isEmoji(inputs[i-1])) {
 			out = append(out, in)
 			continue
 		}
 		for start := in.RunStart; start < in.RunEnd; {
 			space, end := isSpace(in.Text[start]), start+1
-			for end < in.RunEnd && isSpace(in.Text[end]) == space {
+			for end < in.RunEnd && (isSpace(in.Text[end]) == space || !emoji && !space) {
 				end++
 			}
 			part := in
@@ -138,4 +190,19 @@ func (s *shaperImpl) splitEmojiSpaces(inputs []shaping.Input) []shaping.Input {
 		}
 	}
 	return out
+}
+
+// emojiLineBounds makes a line of only emojis as tall as one of text, so that
+// the height doesn't change when text is added.
+func (s *shaperImpl) emojiLineBounds(in shaping.Input, b shaping.Bounds) shaping.Bounds {
+	if in.Face = s.ResolveFace(' '); in.Face == nil {
+		return b
+	}
+	in.Text, in.RunStart, in.RunEnd = []rune{' '}, 0, 1
+	text := s.shaper.Shape(in).LineBounds
+	return shaping.Bounds{
+		Ascent:  max(b.Ascent, text.Ascent),
+		Descent: min(b.Descent, text.Descent), // negative, below the baseline
+		Gap:     max(b.Gap, text.Gap),
+	}
 }

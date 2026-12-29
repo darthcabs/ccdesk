@@ -33,7 +33,7 @@ func testShaper(faces ...giofont.Face) *shaperImpl {
 	for _, face := range faces {
 		ff = append(ff, FontFace{Face: face})
 	}
-	shaper := newShaperImpl(false, ff)
+	shaper := newShaperImpl(false, ff, FontFace{})
 	return shaper
 }
 

@@ -138,7 +138,7 @@ func newUI(app *App) *UI {
 		ddBtns: map[string]*widget.Clickable{}, ddItems: map[string]*widget.Clickable{}}
 	var extraFonts []font.FontFace
 	extraFonts, u.fontWarn = findFonts(app.cfg.Font, app.cfg.MonoFont)
-	u.shaper = text.NewShaper(text.WithCollection(extraFonts))
+	u.shaper = text.NewShaper(text.WithCollection(extraFonts), text.WithEmojiFont(emojiFont()))
 	u.th = material.NewTheme()
 	u.th.Shaper = u.shaper
 	u.sans = font.Typeface(app.cfg.Font + symbolFallback)

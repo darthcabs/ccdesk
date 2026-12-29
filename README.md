@@ -512,5 +512,8 @@ ccdesk is released under the [MIT License](LICENSE).
 `third_party/gio` is [Gio](https://gioui.org), dual-licensed under the Unlicense and MIT; see
 [its license](third_party/gio/LICENSE).
 
+Emojis are drawn with [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), which is built into
+ccdesk and licensed under the [SIL Open Font License 1.1](assets/NotoColorEmoji-LICENSE.txt).
+
 ccdesk is an independent project and isn't affiliated with or endorsed by Anthropic. Claude and
 Claude Code are trademarks of Anthropic.

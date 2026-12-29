@@ -218,6 +218,7 @@ type Shaper struct {
 	config struct {
 		disableSystemFonts bool
 		collection         []FontFace
+		emoji              FontFace
 	}
 	initialized      bool
 	shaper           shaperImpl
@@ -276,7 +277,7 @@ func (l *Shaper) init() {
 	}
 	l.initialized = true
 	l.reader = bufio.NewReader(nil)
-	l.shaper = *newShaperImpl(!l.config.disableSystemFonts, l.config.collection)
+	l.shaper = *newShaperImpl(!l.config.disableSystemFonts, l.config.collection, l.config.emoji)
 }
 
 // Layout text from an io.Reader according to a set of options. Results can be retrieved by
