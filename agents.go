@@ -248,7 +248,7 @@ func (app *App) fetchAgyQuota(a *Account) {
 			if err == nil {
 				a.setQuota(pools)
 				a.Plan = firstNonEmpty(a.tier, "Google Antigravity")
-			} else if looksLoggedOut(string(out) + err.Error()) {
+			} else if looksLoggedOut(string(out) + errOutput(err)) {
 				a.Plan = "Not logged in"
 			}
 		}
@@ -283,6 +283,16 @@ func (t agyTier) plan() string {
 		return "Google AI Ultra"
 	}
 	return t.Antigravity.Tier.Name
+}
+
+// errOutput is a failed command's error and what it wrote to stderr, where agy
+// says that it isn't signed in.
+func errOutput(err error) string {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return err.Error() + "\n" + string(ee.Stderr)
+	}
+	return err.Error()
 }
 
 func looksLoggedOut(s string) bool {

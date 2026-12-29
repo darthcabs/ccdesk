@@ -288,11 +288,18 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 	for _, a := range start {
 		go func() {
 			app.startAccount(a)
+			// Not signed in yet: open the login right away. Antigravity has no
+			// credentials file to look for, but listing its sessions told.
+			var missing bool
 			if a.Cfg.isAgy() {
-				return // usually already signed in to agy; the status shows if not
+				app.mu.Lock()
+				missing = a.Status == signedOutStatus
+				app.mu.Unlock()
+			} else {
+				_, err := os.Stat(a.Cfg.credentials())
+				missing = err != nil
 			}
-			// a brand-new folder has no login yet: open the login right away
-			if _, err := os.Stat(a.Cfg.credentials()); err != nil {
+			if missing {
 				app.mu.Lock()
 				if a.Ready {
 					app.login(a, "claude-ai-login", func(text string, isErr bool) { a.LoginNote = text })
@@ -485,7 +492,7 @@ func (u *UI) acctStatus(d *acctDraft) string {
 		return "logging in…"
 	case a.Status == "starting":
 		return "connecting…"
-	case a.Status != "":
+	case a.Status != "" && a.Status != signedOutStatus:
 		return a.Status
 	case signedIn(a):
 		return "signed in · " + a.Plan

@@ -6,6 +6,7 @@ package main
 // the account's connector so it picks up the new credentials.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -184,6 +185,15 @@ func (app *App) reconnect(a *Account, note string) {
 	}
 	app.mu.Unlock()
 	app.invalidate()
+}
+
+// signedOutStatus is the account's status when its agent asks for a login.
+const signedOutStatus = "not signed in. Use Log in or type /login"
+
+// authRequired reports whether err is an agent's "Authentication required" (ACP's auth_required).
+func authRequired(err error) bool {
+	var re *rpcError
+	return errors.As(err, &re) && strings.Contains(strings.ToLower(re.Message), "authentication required")
 }
 
 // signedIn reports whether the connector last said the account is logged in.

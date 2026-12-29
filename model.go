@@ -761,7 +761,13 @@ func (app *App) refreshSessions(a *Account) {
 		}
 		if err := c.Call("session/list", params, &res); err != nil {
 			app.mu.Lock()
-			a.Status = "listing failed: " + err.Error()
+			if a.client == c {
+				if authRequired(err) {
+					a.Status, a.Plan = signedOutStatus, "Not logged in"
+				} else {
+					a.Status = "listing failed: " + err.Error()
+				}
+			}
 			app.mu.Unlock()
 			break
 		}
@@ -1025,7 +1031,11 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 			if err != nil {
 				s.Busy = false
 				s.inFlight = 0
-				s.add(&Item{Kind: KError, Text: "Could not start session: " + err.Error()})
+				if authRequired(err) {
+					s.add(&Item{Kind: KError, Text: app.who(a) + " is " + signedOutStatus + ", then send your message again."})
+				} else {
+					s.add(&Item{Kind: KError, Text: "Could not start session: " + err.Error()})
+				}
 				app.mu.Unlock()
 				app.invalidate()
 				return
