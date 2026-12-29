@@ -57,13 +57,11 @@ type Account struct {
 	newCfgFrom *ACPClient     // the connection NewCfg was asked from
 	tier       string         // Antigravity subscription ("Google AI Plus")
 
-	newBtn   widget.Clickable
-	themeBtn widget.Clickable
-	filter   widget.Clickable
+	newBtn widget.Clickable
+	filter widget.Clickable
 
 	quotaAt       time.Time // when Quota last changed
 	quotaFetching bool
-	quotaBtn      widget.Clickable // the usage ring (hover shows details)
 }
 
 // ---------------------------------------------------------------------------
@@ -605,13 +603,12 @@ func lineDiff(a, b string) string {
 // App state shared between the UI and connector goroutines (guarded by mu).
 
 type App struct {
-	mu       sync.Mutex
-	cfg      Config
-	accounts []*Account
-	sessions map[string]*Session // open sessions keyed by skey (account pointer + id)
-	active   *Session
-	// account used for the "new session" draft when no session is active
-	draftAcct  *Account
+	mu         sync.Mutex
+	cfg        Config
+	accounts   []*Account
+	sessions   map[string]*Session // open sessions keyed by skey (account pointer + id)
+	view                           // what the focused pane shows (panes.go)
+	others     []*view             // what the other panes show
 	invalidate func()
 	focused    bool
 	toast      string
@@ -906,26 +903,29 @@ func (app *App) onRequest(a *Account, method string, params json.RawMessage) (an
 	return nil, &rpcError{Code: -32601, Message: "method not supported by ccdesk: " + method}
 }
 
-// openSession loads (replays) an existing session.
+// openSession shows an existing session in the focused pane.
 func (app *App) openSession(info *SessionInfo) {
+	app.active = app.loadSession(info)
+}
+
+// loadSession returns an existing session, loading (replaying) it if it isn't open.
+func (app *App) loadSession(info *SessionInfo) *Session {
 	a := info.Acct
 	k := skey(a, info.ID)
 	if s := app.sessions[k]; s != nil {
-		app.active = s
-		return
+		return s
 	}
 	s := newSession(a, info.ID, info.CWD, info.Title)
 	app.sessions[k] = s
-	app.active = s
 	// Claude Code refuses to open a session whose folder no longer exists.
 	if st, err := os.Stat(info.CWD); err != nil || !st.IsDir() {
 		s.add(&Item{Kind: KMissingDir, Text: info.CWD})
-		return
+		return s
 	}
 	c := a.client
 	if c == nil {
 		s.add(&Item{Kind: KError, Text: "Not connected to " + app.who(a) + "."})
-		return
+		return s
 	}
 	s.Loading = true
 	go func() {
@@ -971,6 +971,7 @@ func (app *App) openSession(info *SessionInfo) {
 		app.mu.Unlock()
 		app.invalidate()
 	}()
+	return s
 }
 
 // sendPrompt sends a prompt. For a draft session (ID==""), a new session is created first.
@@ -1256,8 +1257,12 @@ func (app *App) removeSession(s *Session) {
 // removeSessionByID hides a session from the list (the connector archives it;
 // the transcript file stays on disk). Called with the app lock held.
 func (app *App) removeSessionByID(a *Account, id string) {
-	if s := app.sessions[skey(a, id)]; s != nil && app.active == s {
-		app.active = nil
+	if s := app.sessions[skey(a, id)]; s != nil {
+		for _, v := range app.views() {
+			if v.active == s {
+				v.active = nil
+			}
+		}
 	}
 	delete(app.sessions, skey(a, id))
 	c := a.client

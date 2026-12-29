@@ -52,7 +52,7 @@ func TestColorEmoji(t *testing.T) {
 		}
 	}
 	// the same in a message, which is laid out word by word
-	u := &UI{shaper: sh}
+	u := &UI{shaper: sh, pane: newPane()}
 	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 	st := rstyle{Font: font.Font{Typeface: "DejaVu Sans, Segoe UI"}, Size: 20}
 	_, _, word := u.shapeToken(gtx, st, "🤢")

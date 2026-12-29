@@ -63,6 +63,10 @@ permissions and history, exactly as they are in the terminal.
 - **Every session, one list.** All your Claude Code sessions from every project folder,
   including ones started in the terminal, newest first, searchable by title or folder.
   Click to resume.
+- **Side by side.** Up to four conversations next to each other, with any mix of accounts, each with
+  its own message box: give Claude and Codex the same question and compare the answers. Split with
+  the button in the header or Ctrl+\, or right-click a session → **Open beside**. The colored line under
+  a header marks the pane that the sidebar and the shortcuts act on.
 - **Right-click a session** to rename it, remove it from the list, or **open it in the Claude
   Code CLI**: a terminal opens in the session's folder running `claude --resume <id>` for that
   account. (The CLI's own `/resume` list leaves out sessions started through the Agent SDK,
@@ -267,6 +271,11 @@ need `x86_64-w64-mingw32-windres` (mingw-w64 binutils), `rsvg-convert` and Image
 | Slash-command list | type `/`, then ↑ ↓ to choose, Tab or Enter to insert, Esc to close |
 | Mention a file | type `@` and part of a path or name (fuzzy, within the project; `@~/` or `@/` browse anywhere), then ↑ ↓, Tab or Enter |
 | Find in the conversation | Ctrl+F, then Enter / Shift+Enter for the next / previous match, Esc to close |
+| Open a second pane | Ctrl+\, or the split button in the header (a new session, on the account beside **New session**) |
+| Open a session in a new pane | Ctrl+click it in the sidebar, or right-click → **Open beside** |
+| Go to a pane | Ctrl+1 … Ctrl+4, or click in it |
+| Close a pane | Ctrl+W, or ✕ in its header (the session stays in the list and keeps working) |
+| Resize panes | drag the line between them; double-click it to make them all equal |
 | Scroll a page | PgUp / PgDn |
 | Jump to start or end | Ctrl+Home / Ctrl+End |
 | Copy selection | Ctrl+C |
@@ -498,6 +507,8 @@ Debugging switches, as environment variables: `CCDESK_DEBUG=1` (verbose log),
   connector is installed by hand (see [Windows](#windows)). Mica shows in the title bar only,
   since the window's content is drawn opaque.
 - **macOS support is planned.**
+- **Panes need room:** 360 px each. In a narrower window only the current pane shows, with a button
+  such as "1 of 3" to step through them. The layout isn't remembered after closing ccdesk.
 - **No editor.** File edits appear as diffs inside tool calls; there's no file tree or diff review
   screen.
 - **Claude asking you multiple-choice questions** (the `AskUserQuestion` tool) isn't supported yet.

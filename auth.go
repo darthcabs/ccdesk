@@ -147,20 +147,19 @@ func (app *App) logout(s *Session) {
 	}()
 }
 
-// reconnect restarts an account's connector and reopens its active session.
+// reconnect restarts an account's connector and reopens its sessions on screen.
 func (app *App) reconnect(a *Account, note string) {
 	app.mu.Lock()
 	old := a.client
-	var reopen *SessionInfo
 	for k, s := range app.sessions {
 		if s.Acct != a {
 			continue
 		}
 		delete(app.sessions, k)
-		if app.active == s && s.ID != "" {
-			reopen = &SessionInfo{ID: s.ID, CWD: s.CWD, Title: s.Title, Acct: a}
-			app.active = nil
-			app.draftAcct = a
+		for _, v := range app.views() {
+			if v.active == s && s.ID != "" {
+				*v = view{draftAcct: a, reopen: &SessionInfo{ID: s.ID, CWD: s.CWD, Title: s.Title, Acct: a}}
+			}
 		}
 	}
 	a.Plan = ""
@@ -170,10 +169,23 @@ func (app *App) reconnect(a *Account, note string) {
 	}
 	app.startAccount(a) // also refreshes the session list
 	app.mu.Lock()
-	if reopen != nil {
-		if app.active == nil {
-			app.draftAcct = nil
-			app.openSession(reopen)
+	app.reopenViews(a, note)
+	app.mu.Unlock()
+	app.invalidate()
+}
+
+// reopenViews opens again what the panes showed before a reconnected, with a
+// note in each (app lock held).
+func (app *App) reopenViews(a *Account, note string) {
+	for _, v := range app.views() {
+		reopen := v.reopen
+		if reopen == nil || reopen.Acct != a {
+			continue
+		}
+		v.reopen = nil
+		if v.active == nil {
+			v.draftAcct = nil
+			v.active = app.loadSession(reopen)
 		}
 		if s := app.findSession(a, reopen.ID); s != nil {
 			if s.Loading {
@@ -183,8 +195,6 @@ func (app *App) reconnect(a *Account, note string) {
 			}
 		}
 	}
-	app.mu.Unlock()
-	app.invalidate()
 }
 
 // signedOutStatus is the account's status when its agent asks for a login.

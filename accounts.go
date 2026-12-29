@@ -224,7 +224,9 @@ func (u *UI) saveAccounts() {
 	}
 	u.app.applyAccounts(keep, cfgs)
 	u.filterIdx = -1
-	u.draft = nil
+	for _, p := range u.panes {
+		p.draft = nil
+	}
 	sc.open = false
 }
 
@@ -246,11 +248,13 @@ func (app *App) applyAccounts(drafts []*acctDraft, cfgs []AccountConfig) {
 				delete(app.sessions, k)
 			}
 		}
-		if app.active != nil && app.active.Acct == a {
-			app.active = nil
-		}
-		if app.draftAcct == a {
-			app.draftAcct = nil
+		for _, v := range app.views() {
+			if v.active != nil && v.active.Acct == a {
+				v.active = nil
+			}
+			if v.draftAcct == a {
+				v.draftAcct = nil
+			}
 		}
 		if a.client != nil {
 			go a.client.Close()

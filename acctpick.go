@@ -37,8 +37,7 @@ func (app *App) newAccount() *Account {
 func (u *UI) startNew(gtx C, a *Account) {
 	app := u.app
 	u.sideOpen = false
-	app.active = nil
-	app.draftAcct = a
+	app.view = view{draftAcct: a}
 	u.pickerAcct = nil
 	u.accts.open = false
 	u.draft = nil

@@ -36,7 +36,12 @@ type UI struct {
 	app            *App
 	shaper         *text.Shaper
 	th             *material.Theme
-	p              Palette // palette of the active account (set every frame)
+	p              Palette // palette of the pane being laid out, else of the focused one
+
+	*pane    // the current pane: the focused one, except while another is laid out (panes.go)
+	focus    *pane
+	panes    []*pane // left to right, always at least one
+	contentW int     // width beside the sidebar (px)
 
 	sans, mono font.Typeface
 	size       float32
@@ -59,15 +64,6 @@ type UI struct {
 	sideP        float32   // slide progress of the overlaid list: 0 hidden, 1 shown
 	sideT        time.Time // frame time sideP was last advanced
 
-	editor     widget.Editor
-	dirEd      widget.Editor
-	sendBtn    widget.Clickable
-	stopBtn    widget.Clickable
-	modeBtn    widget.Clickable
-	pending    []*Attachment
-	draft      *Session
-	lastActive *Session
-
 	// theme picker
 	pickerAcct  *Account
 	pickerList  widget.List
@@ -77,65 +73,36 @@ type UI struct {
 	palCache    map[string]Palette
 
 	welcomeList widget.List
-	selOwner    *msgText
-	find        findState // Ctrl+F (find.go)
 
-	// slash-command popup
-	slashIdx    int
-	slashHidden string // editor text for which the popup was dismissed
-	slashBtns   []*widget.Clickable
-
-	// dropdown menus (model, mode, ...)
 	acctPick acctPick
-	ddOpen   string
-	ddBtns   map[string]*widget.Clickable
-	ddItems  map[string]*widget.Clickable
 
 	// drag and drop
-	dragOver       bool
-	editorH        int
-	testCopied     bool
-	liveItem       *Item // last item of a busy session (thinking shown expanded)
-	transcriptH    int   // transcript height last frame (page size for PgUp/PgDn)
-	promptOverflow bool  // the message box is full height and scrolls (last frame)
-	// While a transcript item is laid out: the part of it that's on screen, in
-	// the item's coordinates (cull is false elsewhere). Long messages only
-	// paint their text near this range.
-	cull           bool
-	visTop, visBot int
-	menuOwner      *msgText // message whose right-click menu is open
-	menuPos        image.Point
-	menu           textMenu
-	rowMenu        *SessionInfo // session whose right-click menu is open
-	rowMenuPos     image.Point
-	rowMenuW       rowMenu
-	renaming       *SessionInfo
-	renameEd       widget.Editor
-	testRowDone    bool
-	recallIdx      int      // which earlier message ↑ brought back (0 = none)
-	recallText     string   // its text, to tell whether the box was edited since
-	atCur          []string // @-path completions for this frame
-	atIdx          int
-	atHidden       string // text+query for which Esc closed the @ popup
-	atBtns         []*widget.Clickable
-	accts          accountsScreen
-	pickerDraft    *acctDraft // accounts-screen card that opened the theme picker
-	accentBtns     []*widget.Clickable
-	accentDefault  widget.Clickable
-	accentHex      widget.Editor
-	bgBtns         []*widget.Clickable
-	bgDefault      widget.Clickable
-	bgHex          widget.Editor
-	testMenuStage  int
-	testMenuAt     time.Time
-	sideMargin     int      // empty space beside the centred column (text selection extends into it) // height of the editor box last frame (for anchoring the slash popup)
-	fontWarn       []string // configured fonts that weren't found (warning card until closed)
-	fontWarnClose  widget.Clickable
+	dragOver      bool
+	testCopied    bool
+	rowMenu       *SessionInfo // session whose right-click menu is open
+	rowMenuPos    image.Point
+	rowMenuW      rowMenu
+	renaming      *SessionInfo
+	renameEd      widget.Editor
+	testRowDone   bool
+	accts         accountsScreen
+	pickerDraft   *acctDraft // accounts-screen card that opened the theme picker
+	accentBtns    []*widget.Clickable
+	accentDefault widget.Clickable
+	accentHex     widget.Editor
+	bgBtns        []*widget.Clickable
+	bgDefault     widget.Clickable
+	bgHex         widget.Editor
+	testMenuStage int
+	testMenuAt    time.Time
+	fontWarn      []string // configured fonts that weren't found (warning card until closed)
+	fontWarnClose widget.Clickable
 }
 
 func newUI(app *App) *UI {
-	u := &UI{app: app, filterIdx: -1, themeBtns: map[string]*widget.Clickable{}, palCache: map[string]Palette{},
-		ddBtns: map[string]*widget.Clickable{}, ddItems: map[string]*widget.Clickable{}}
+	u := &UI{app: app, filterIdx: -1, themeBtns: map[string]*widget.Clickable{}, palCache: map[string]Palette{}}
+	u.pane = newPane()
+	u.focus, u.panes = u.pane, []*pane{u.pane}
 	var extraFonts []font.FontFace
 	extraFonts, u.fontWarn = findFonts(app.cfg.Font, app.cfg.MonoFont)
 	u.shaper = text.NewShaper(text.WithCollection(extraFonts), text.WithEmojiFont(emojiFont()))
@@ -149,8 +116,6 @@ func newUI(app *App) *UI {
 	u.pickerList.Axis = layout.Vertical
 	u.welcomeList.Axis = layout.Vertical
 	u.search.SingleLine = true
-	u.dirEd.SingleLine = true
-	u.editor.Submit = true
 	return u
 }
 
@@ -286,13 +251,20 @@ func (u *UI) activeAccount() *Account {
 
 func (u *UI) Layout(gtx C) D {
 	app := u.app
-	a := u.activeAccount()
-	u.p = a.Pal
-	u.th.Palette = material.Palette{Bg: u.p.Bg, Fg: u.p.Fg, ContrastBg: u.p.Accent, ContrastFg: u.p.OnAcc}
+	focus, panes := u.focus, len(u.panes)
+	u.updatePanes(gtx)
+	if u.focus != focus || len(u.panes) != panes {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	u.usePalette(u.activeAccount())
 	u.th.TextSize = sp(u.size)
 
 	paint.Fill(gtx.Ops, u.p.Bg)
-	defer u.layoutDropOverlay(gtx)
+	defer func() {
+		if u.pickerAcct != nil || u.accts.open || len(u.shownPanes(gtx)) == 1 {
+			u.layoutDropOverlay(gtx) // else over the focused pane, which gets the file
+		}
+	}()
 
 	// Clicks are handled while the frame is drawn, with the colors already
 	// chosen: when one changes what's shown, draw again right away instead of
@@ -301,10 +273,12 @@ func (u *UI) Layout(gtx C) D {
 		active        *Session
 		draft, picker *Account
 		accts         bool
+		pane          *pane
+		panes         int
 		pal           Palette
 	}
 	now := func() shown {
-		return shown{app.active, app.draftAcct, u.pickerAcct, u.accts.open, u.activeAccount().Pal}
+		return shown{app.active, app.draftAcct, u.pickerAcct, u.accts.open, u.focus, len(u.panes), u.activeAccount().Pal}
 	}
 	was := now()
 	defer func() {
@@ -329,12 +303,9 @@ func (u *UI) Layout(gtx C) D {
 			d := layout.Flex{}.Layout(gtx,
 				layout.Rigid(side),
 				layout.Flexed(1, u.withFontWarning(func(gtx C) D {
-					s := app.active
-					if s == nil && app.draftAcct != nil {
-						s = u.draftFor(app.draftAcct)
-					}
-					if u.pickerAcct == nil && !u.accts.open && s != nil {
-						return u.layoutSession(gtx, s) // its header has the menu button
+					u.contentW = gtx.Constraints.Max.X
+					if u.pickerAcct == nil && !u.accts.open && (app.active != nil || app.draftAcct != nil) {
+						return u.layoutPanes(gtx) // the first header has the menu button
 					}
 					screen := func(gtx C) D {
 						switch {
@@ -512,11 +483,19 @@ func (u *UI) layoutSidebar(gtx C) D {
 		}
 	}
 	for _, r := range rows {
-		if r.click.Clicked(gtx) {
+		for {
+			c, ok := r.click.Update(gtx)
+			if !ok {
+				break
+			}
 			u.sideOpen = false
 			u.pickerAcct = nil
 			u.accts.open = false
-			app.openSession(r)
+			if c.Modifiers.Contain(key.ModShortcut) {
+				u.openBeside(gtx, r)
+			} else {
+				u.openRow(gtx, r)
+			}
 		}
 	}
 
@@ -619,7 +598,11 @@ func (u *UI) sessionRow(gtx C, r *SessionInfo) D {
 		if len(app.accounts) > 1 { // in the account's color, like the stripe
 			hl = u.acctHighlight(r.Acct)
 		}
-		d := hoverRowIn(gtx, &r.click, selected, hl, func(gtx C) D {
+		lit := selected
+		if !selected && u.paneShowing(r) != nil { // open in another pane: fainter
+			lit, hl = true, mix(u.p.Side, hl, 0.45)
+		}
+		d := hoverRowIn(gtx, &r.click, lit, hl, func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
 				// account stripe
 				layout.Rigid(func(gtx C) D {
@@ -689,16 +672,17 @@ func (u *UI) layoutWelcome(gtx C) D {
 // Session view
 
 func (u *UI) layoutSession(gtx C, s *Session) D {
-	a := s.Acct
-	if a.themeBtn.Clicked(gtx) {
-		u.openPicker(a)
+	if u.themeBtn.Clicked(gtx) {
+		u.openPicker(s.Acct)
 	}
 	// before the composer: Flex lays out the (rigid) editor first, and it would eat PgUp/PgDn
 	u.scrollKeys(gtx, s)
 	u.findKeys(gtx, s)
 	if s != u.lastActive {
 		u.lastActive = s
-		gtx.Execute(key.FocusCmd{Tag: &u.editor})
+		if u.pane == u.focus {
+			gtx.Execute(key.FocusCmd{Tag: &u.editor})
+		}
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D { return u.layoutHeader(gtx, s) }),
@@ -710,6 +694,7 @@ func (u *UI) layoutSession(gtx C, s *Session) D {
 func (u *UI) layoutHeader(gtx C, s *Session) D {
 	a := s.Acct
 	dim := mix(u.p.Bg, u.p.Fg, 0.72)
+	menu := u.narrow && u.pane == u.shownPanes(gtx)[0]
 	pill := func(gtx C) D {
 		multi := len(u.app.accounts) > 1
 		if !multi && a.Plan == "" {
@@ -761,7 +746,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 				layout.Rigid(func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx C) D {
-							if !u.narrow {
+							if !menu {
 								return D{}
 							}
 							return layout.Inset{Right: 10}.Layout(gtx, u.menuButton)
@@ -769,8 +754,9 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 						layout.Rigid(pill),
 						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 						layout.Rigid(func(gtx C) D {
-							return u.button(gtx, &a.themeBtn, "Theme", u.p.Bg, dim, true)
+							return u.button(gtx, &u.themeBtn, "Theme", u.p.Bg, dim, true)
 						}),
+						layout.Rigid(u.paneButtons),
 					)
 				}),
 				layout.Rigid(layout.Spacer{Height: 8}.Layout),
@@ -779,7 +765,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				if !u.narrow {
+				if !menu {
 					return D{}
 				}
 				return layout.Inset{Right: 10}.Layout(gtx, u.menuButton)
@@ -788,14 +774,22 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, title(1)),
 			layout.Rigid(func(gtx C) D {
-				return u.button(gtx, &a.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, dim, true)
+				return u.button(gtx, &u.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, dim, true)
 			}),
+			layout.Rigid(u.paneButtons),
 		)
 	})
 	// a thin line in the account's color sets the header off from the conversation
 	line := gtx.Dp(2)
 	defer op.Offset(image.Pt(0, d.Size.Y-line)).Push(gtx.Ops).Pop()
-	fillRect(gtx, mix(u.p.Bg, u.p.Accent, 0.55), image.Pt(gtx.Constraints.Max.X, line), 0)
+	c := mix(u.p.Bg, u.p.Accent, 0.55)
+	if len(u.shownPanes(gtx)) > 1 { // it also tells which pane has the focus
+		c = u.p.Accent
+		if u.pane != u.focus {
+			c = mix(u.p.Bg, u.p.Fg, 0.12)
+		}
+	}
+	fillRect(gtx, c, image.Pt(gtx.Constraints.Max.X, line), 0)
 	return D{Size: image.Pt(gtx.Constraints.Max.X, d.Size.Y)}
 }
 
@@ -924,7 +918,7 @@ func (u *UI) layoutTranscript(gtx C, s *Session) D {
 			return d
 		}),
 		layout.Stacked(func(gtx C) D {
-			if u.app.toast == "" || time.Now().After(u.app.toastUntil) {
+			if u.pane != u.focus || u.app.toast == "" || time.Now().After(u.app.toastUntil) {
 				return D{}
 			}
 			return layout.Inset{Top: 10, Left: 22}.Layout(gtx, func(gtx C) D {
@@ -1548,6 +1542,7 @@ func (u *UI) layoutComposer(gtx C, s *Session) D {
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
 						max := gtx.Constraints.Max.X
+						u.composerW = max
 						bg := gtx
 						bg.Constraints.Min = image.Point{}
 						m := op.Record(gtx.Ops)
@@ -2003,14 +1998,20 @@ func (u *UI) layoutSlashPopup(gtx C, matches []Command) {
 
 func (u *UI) layoutConfigMenus(gtx C, s *Session) D {
 	var kids []layout.Widget
+	var opts []*ConfigOption
 	for i := range s.Config {
 		o := &s.Config[i]
 		if o.Type != "select" || len(o.Options) == 0 || u.optionHidden(o) {
 			continue
 		}
+		opts = append(opts, o)
 		kids = append(kids, func(gtx C) D { return u.dropdown(gtx, s, o) })
 	}
-	return wrapRow(gtx, gtx.Dp(8), gtx.Dp(6), kids)
+	return wrapRow(gtx, gtx.Dp(8), gtx.Dp(6), kids, func(i int, pos image.Point) {
+		if opts[i].ID == u.ddOpen {
+			u.dropdownList(gtx, opts[i], pos)
+		}
+	})
 }
 
 func (u *UI) optionHidden(o *ConfigOption) bool {
@@ -2041,13 +2042,17 @@ func (u *UI) dropdown(gtx C, s *Session, o *ConfigOption) D {
 			u.ddOpen = ""
 		}
 	}
-	d := u.button(gtx, btn, o.Name+": "+o.currentName()+"  ▾", u.p.Bg, u.p.Dim, true)
-	if u.ddOpen != o.ID {
-		return d
-	}
+	return u.button(gtx, btn, o.Name+": "+o.currentName()+"  ▾", u.p.Bg, u.p.Dim, true)
+}
+
+// dropdownList floats o's choices above its button, which is at pos, keeping
+// them inside the message box's column.
+func (u *UI) dropdownList(gtx C, o *ConfigOption, pos image.Point) {
 	g2 := gtx
 	g2.Constraints.Min = image.Point{}
-	g2.Constraints.Max.X = gtx.Dp(460)
+	g2.Constraints.Max.X = min(gtx.Dp(460), u.composerW)
+	pos.X = max(min(pos.X, u.composerW-g2.Constraints.Max.X), 0)
+	defer op.Offset(pos).Push(gtx.Ops).Pop()
 	floatAbove(g2, gtx.Dp(6), func(gtx C) D {
 		return u.popupBox(gtx, func(gtx C) D {
 			var kids []layout.FlexChild
@@ -2078,7 +2083,6 @@ func (u *UI) dropdown(gtx C, s *Session, o *ConfigOption) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 		})
 	})
-	return d
 }
 
 // ---------------------------------------------------------------------------
@@ -2242,8 +2246,12 @@ func (u *UI) scrollKeys(gtx C, s *Session) {
 	filters := []event.Filter{
 		key.Filter{Focus: &u.editor, Name: key.NameHome, Required: key.ModCtrl},
 		key.Filter{Focus: &u.editor, Name: key.NameEnd, Required: key.ModCtrl},
-		key.Filter{Name: key.NameHome, Required: key.ModCtrl},
-		key.Filter{Name: key.NameEnd, Required: key.ModCtrl},
+	}
+	focused := u.pane == u.focus // keys that no text field wants go to the focused pane
+	if focused {
+		filters = append(filters,
+			key.Filter{Name: key.NameHome, Required: key.ModCtrl},
+			key.Filter{Name: key.NameEnd, Required: key.ModCtrl})
 	}
 	// PgUp/PgDn scroll the conversation, also while typing, except when the
 	// prompt is longer than the message box shows: then they page through it.
@@ -2251,9 +2259,10 @@ func (u *UI) scrollKeys(gtx C, s *Session) {
 		filters = append(filters,
 			key.Filter{Focus: &u.editor, Name: key.NamePageUp},
 			key.Filter{Focus: &u.editor, Name: key.NamePageDown},
-			key.Filter{Name: key.NamePageUp},
-			key.Filter{Name: key.NamePageDown},
 		)
+		if focused {
+			filters = append(filters, key.Filter{Name: key.NamePageUp}, key.Filter{Name: key.NamePageDown})
+		}
 	}
 	for {
 		ev, ok := gtx.Event(filters...)
@@ -2412,7 +2421,7 @@ func (u *UI) quotaRing(gtx C, a *Account) D {
 	if !ok {
 		return D{}
 	}
-	if a.quotaBtn.Hovered() {
+	if u.quotaBtn.Hovered() {
 		u.app.fetchQuotaLocked(a, time.Minute) // refresh what the popup shows (layout holds the lock)
 	}
 	col := u.p.Accent
@@ -2423,7 +2432,7 @@ func (u *UI) quotaRing(gtx C, a *Account) D {
 		col = u.p.Red
 	}
 	frac := float32(min(max(*m.UsedPercent/100, 0), 1))
-	d := a.quotaBtn.Layout(gtx, func(gtx C) D {
+	d := u.quotaBtn.Layout(gtx, func(gtx C) D {
 		diam := gtx.Dp(18)
 		gtx.Constraints = layout.Exact(image.Pt(diam, diam))
 		track := material.ProgressCircle(u.th, 1)
@@ -2436,7 +2445,7 @@ func (u *UI) quotaRing(gtx C, a *Account) D {
 		}
 		return D{Size: image.Pt(diam, diam)}
 	})
-	if a.quotaBtn.Hovered() || os.Getenv("CCDESK_TESTQUOTA") != "" { // debug: always show the details
+	if u.quotaBtn.Hovered() || os.Getenv("CCDESK_TESTQUOTA") != "" { // debug: always show the details
 		u.quotaPopup(gtx, a, d.Size.X)
 	}
 	return d

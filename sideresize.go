@@ -48,6 +48,9 @@ func (u *UI) updateSideWidth(gtx C) {
 	r := &u.sideResize
 	cfg := &u.app.cfg
 	win := float32(gtx.Metric.PxToDp(gtx.Constraints.Max.X))
+	if n := len(u.panes) * paneMin; !u.narrow && win-sideMin >= float32(n) {
+		win -= float32(max(n-convMin, 0)) // leave every pane its room
+	}
 	width := func() int { return gtx.Dp(unit.Dp(clampSide(cfg.SidebarWidth, win, u.narrow))) }
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: r,

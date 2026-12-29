@@ -11,10 +11,10 @@ import (
 
 // wrapRow lays out widgets left to right, starting a new line when the next
 // one doesn't fit in the available width.
-func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget) D {
+func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget, placed func(i int, pos image.Point)) D {
 	maxW := gtx.Constraints.Max.X
 	x, y, lineH, w := 0, 0, 0, 0
-	for _, k := range kids {
+	for i, k := range kids {
 		g := gtx
 		g.Constraints.Min = image.Point{}
 		m := op.Record(gtx.Ops)
@@ -26,6 +26,9 @@ func wrapRow(gtx C, hgap, vgap int, kids []layout.Widget) D {
 		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 		call.Add(gtx.Ops)
 		off.Pop()
+		if placed != nil {
+			placed(i, image.Pt(x, y))
+		}
 		x += d.Size.X + hgap
 		w = max(w, x-hgap)
 		lineH = max(lineH, d.Size.Y)

@@ -1,6 +1,6 @@
 package main
 
-// Right-click menu on sidebar sessions: Rename (inline), Open in the agent's
+// Right-click menu on sidebar sessions: Open beside (panes.go), Rename (inline), Open in the agent's
 // CLI (cli.go) and Remove from list.
 
 import (
@@ -16,8 +16,8 @@ import (
 )
 
 type rowMenu struct {
-	rename, cli, remove widget.Clickable
-	catcher             int
+	beside, rename, cli, remove widget.Clickable
+	catcher                     int
 }
 
 func (u *UI) rowMenuEvents(gtx C, r *SessionInfo) {
@@ -44,6 +44,12 @@ func (u *UI) startRename(gtx C, r *SessionInfo) {
 }
 
 func (u *UI) layoutRowMenu(gtx C, r *SessionInfo) {
+	if u.rowMenuW.beside.Clicked(gtx) {
+		u.rowMenu = nil
+		u.sideOpen, u.pickerAcct, u.accts.open = false, nil, false
+		u.openBeside(gtx, r)
+		return
+	}
 	if u.rowMenuW.rename.Clicked(gtx) {
 		u.rowMenu = nil
 		u.startRename(gtx, r)
@@ -91,6 +97,7 @@ func (u *UI) layoutRowMenu(gtx C, r *SessionInfo) {
 			})
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			item(&u.rowMenuW.beside, "Open beside"),
 			item(&u.rowMenuW.rename, "Rename"),
 			item(&u.rowMenuW.cli, "Open in "+r.Acct.cliName()),
 			item(&u.rowMenuW.remove, "Remove from list"),

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -116,14 +117,17 @@ func (u *UI) closeFind(gtx C) {
 func (u *UI) findKeys(gtx C, s *Session) {
 	f := &u.find
 	for {
-		ev, ok := gtx.Event(
-			key.Filter{Name: "F", Required: key.ModShortcut},
+		filters := []event.Filter{
 			key.Filter{Focus: &u.editor, Name: "F", Required: key.ModShortcut},
 			key.Filter{Focus: &f.editor, Name: "F", Required: key.ModShortcut},
 			key.Filter{Focus: &f.editor, Name: key.NameReturn, Optional: key.ModShift},
 			key.Filter{Focus: &f.editor, Name: key.NameEnter, Optional: key.ModShift},
 			key.Filter{Focus: &f.editor, Name: key.NameEscape},
-		)
+		}
+		if u.pane == u.focus {
+			filters = append(filters, key.Filter{Name: "F", Required: key.ModShortcut})
+		}
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}

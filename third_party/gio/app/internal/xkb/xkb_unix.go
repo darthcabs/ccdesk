@@ -207,6 +207,10 @@ func (x *Context) DispatchKey(keyCode uint32, state key.State) (symbol uint32, e
 			str = str[:len(str)-s]
 		}
 	}
+	// ccdesk: Ctrl+1 and the like are shortcuts, but xkb still gives them text
+	if mods := x.Modifiers(); mods.Contain(key.ModCtrl) && !mods.Contain(key.ModAlt) {
+		str = nil
+	}
 	if state == key.Press && len(str) > 0 {
 		events = append(events, key.EditEvent{Text: string(str)})
 	}
