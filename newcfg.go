@@ -10,7 +10,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"time"
 )
 
 // cloneConfig copies options, so changing one session's values can't alter another's.
@@ -60,7 +59,21 @@ func (app *App) readNewCfg(a *Account, c *ACPClient, cwd string) {
 	if a.Cfg.isCodex() { // keeps it out of Codex's history
 		params["_meta"] = map[string]any{"codex": map[string]any{"ephemeral": true}}
 	}
-	if err := c.Call("session/new", params, &res); err != nil {
+	agent := c
+	if a.Cfg.isAgy() {
+		var err error
+		if agent, err = app.startSpareAgy(a); err != nil {
+			log.Printf("%s: reading new-session settings: %v", a.Cfg.Name, err)
+			return
+		}
+		defer func() {
+			agent.finish()
+			if res.SessionID != "" {
+				app.agyDropEmpty(a, res.SessionID)
+			}
+		}()
+	}
+	if err := agent.Call("session/new", params, &res); err != nil {
 		log.Printf("%s: reading new-session settings: %v", a.Cfg.Name, err)
 		return
 	}
@@ -76,22 +89,41 @@ func (app *App) readNewCfg(a *Account, c *ACPClient, cwd string) {
 	if res.SessionID == "" {
 		return
 	}
-	if err := c.Call("session/close", map[string]any{"sessionId": res.SessionID}, nil); err != nil {
+	if err := agent.Call("session/close", map[string]any{"sessionId": res.SessionID}, nil); err != nil {
 		log.Printf("%s: closing the settings session: %v", a.Cfg.Name, err)
-	}
-	if a.Cfg.isAgy() {
-		app.agyDropEmpty(a, res.SessionID)
 	}
 }
 
+// startSpareAgy starts a second agy just for reading the settings. agy keeps a
+// closed session's file open until it exits, and Windows can't delete an open
+// file, so the account's own agy would leave an "(untitled)" conversation behind.
+func (app *App) startSpareAgy(a *Account) (*ACPClient, error) {
+	bin, args, err := app.connectorCommand(a)
+	if err != nil {
+		return nil, err
+	}
+	app.mu.Lock()
+	env := a.env
+	app.mu.Unlock()
+	c, err := StartACP(bin, args, env, "")
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}, nil); err != nil {
+		c.finish()
+		return nil, err
+	}
+	return c, nil
+}
+
 // agyDropEmpty deletes the empty conversation agy saves for a session that was
-// only opened to read its settings. id must be one ccdesk just created.
+// only opened to read its settings, once the agy that made it has exited.
+// id must be one ccdesk just created.
 func (app *App) agyDropEmpty(a *Account, id string) {
 	bin, err := app.agyBinary()
 	if err != nil {
 		return
 	}
-	time.Sleep(time.Second) // let agy finish writing it
 	app.mu.Lock()
 	env := a.env
 	app.mu.Unlock()

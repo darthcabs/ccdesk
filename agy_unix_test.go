@@ -56,3 +56,49 @@ func TestSignedOutAgy(t *testing.T) {
 	}
 	t.Error("agy usage's sign-in error on stderr wasn't noticed")
 }
+
+// A signed-in agy that keeps a session's file open until it exits, as the real
+// one does; like on Windows, the conversation can't be deleted before that.
+const holdingAgy = `#!/bin/sh
+dir=$(dirname "$0")
+if [ "$1" = conversations ]; then
+  if ls "$dir"/*.open >/dev/null 2>&1; then echo "file in use" >&2; exit 1; fi
+  for id; do :; done; echo "$id" >> "$dir/deleted"; exit 0
+fi
+[ "$1" = acp ] || exit 1
+while read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"session/new"'*) : > "$dir/$$.open"
+      echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"empty-1","configOptions":[{"id":"model"}]}}' ;;
+    *) echo '{"jsonrpc":"2.0","id":'$id',"result":{}}' ;;
+  esac
+done
+rm -f "$dir/$$.open"
+`
+
+func TestAgySettingsSessionIsDeleted(t *testing.T) {
+	dir := fakeHome(t)
+	bin := filepath.Join(dir, "agy")
+	if err := os.WriteFile(bin, []byte(holdingAgy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := AccountConfig{Name: "Antigravity", Agent: agentAntigravity}
+	a := &Account{Cfg: &cfg}
+	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, invalidate: func() {}}
+	app.cfg.Agy = bin
+	app.startAccount(a)
+	defer a.client.Close()
+	for range 150 {
+		if b, _ := os.ReadFile(filepath.Join(dir, "deleted")); len(b) > 0 {
+			app.mu.Lock()
+			defer app.mu.Unlock()
+			if string(b) != "empty-1\n" || len(a.NewCfg) != 1 {
+				t.Errorf("deleted %q, settings %+v", b, a.NewCfg)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("the settings session wasn't deleted")
+}

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type rpcError struct {
@@ -198,4 +199,16 @@ func (c *ACPClient) Close() {
 	if c.cmd.Process != nil {
 		c.cmd.Process.Kill()
 	}
+}
+
+// finish lets the agent exit by itself (its input ends), ends it if it doesn't,
+// and returns once it's gone.
+func (c *ACPClient) finish() {
+	c.stdin.Close()
+	select {
+	case <-c.closed:
+	case <-time.After(5 * time.Second):
+	}
+	c.Close()
+	<-c.closed
 }
