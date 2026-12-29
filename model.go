@@ -969,6 +969,9 @@ func (app *App) loadSession(info *SessionInfo) *Session {
 			fmt.Fprintf(os.Stderr, "loaded %d items err=%v\n", len(s.Items), err)
 		}
 		app.mu.Unlock()
+		if err == nil && a.Cfg.isAgy() { // agy forgets a session's settings when it's closed
+			app.applyDefaults(s, nil)
+		}
 		app.invalidate()
 	}()
 	return s
@@ -1055,10 +1058,7 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 			pending := s.pendingCfg
 			s.pendingCfg = nil
 			app.mu.Unlock()
-			// apply choices made on the draft (model, mode) before the first prompt
-			for id, v := range pending {
-				app.setConfigSync(s, id, v)
-			}
+			app.applyDefaults(s, pending) // before the first prompt
 		}
 		var res struct {
 			StopReason string `json:"stopReason"`

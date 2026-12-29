@@ -101,7 +101,9 @@ permissions and history, exactly as they are in the terminal.
 - **Slash-command autocomplete** for every command and skill the session offers.
 - **`@` file mentions** with autocomplete: fuzzy search across the project (respecting `.gitignore`), or browse
   any folder with `@~/` and `@/` (on Windows also `@C:\` and `@\`).
-- **Session controls** under the message box: permission mode, model and effort.
+- **Session controls** under the message box: permission mode, model and effort. The last line of
+  each menu makes the current choice the default for that account's new sessions, such as Auto mode
+  instead of asking every time.
 - **Find in the conversation** with Ctrl+F: matches in your messages and Claude's replies,
   "3 of 12", Enter to step through them.
 - **Plan usage at a glance:** a small ring beside the Send button fills up as you use your
@@ -417,6 +419,9 @@ show_thinking      = true            # stream Claude's thinking summaries
   agent       = "antigravity"        # "" or "claude" (the default) | "codex" | "antigravity"
   theme       = "auto"
   default_dir = "~/Projects"
+  [account.defaults]                 # optional: what new sessions start with (set from the menus)
+    mode          = "auto"
+    thought_level = "high"
 ```
 
 ## Troubleshooting

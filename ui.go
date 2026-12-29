@@ -2009,7 +2009,7 @@ func (u *UI) layoutConfigMenus(gtx C, s *Session) D {
 	}
 	return wrapRow(gtx, gtx.Dp(8), gtx.Dp(6), kids, func(i int, pos image.Point) {
 		if opts[i].ID == u.ddOpen {
-			u.dropdownList(gtx, opts[i], pos)
+			u.dropdownList(gtx, s.Acct, opts[i], pos)
 		}
 	})
 }
@@ -2042,12 +2042,16 @@ func (u *UI) dropdown(gtx C, s *Session, o *ConfigOption) D {
 			u.ddOpen = ""
 		}
 	}
+	if u.ddOpen == o.ID && u.ddStart.Clicked(gtx) {
+		u.app.toggleDefault(s.Acct, o)
+		u.ddOpen = ""
+	}
 	return u.button(gtx, btn, o.Name+": "+o.currentName()+"  ▾", u.p.Bg, u.p.Dim, true)
 }
 
 // dropdownList floats o's choices above its button, which is at pos, keeping
 // them inside the message box's column.
-func (u *UI) dropdownList(gtx C, o *ConfigOption, pos image.Point) {
+func (u *UI) dropdownList(gtx C, a *Account, o *ConfigOption, pos image.Point) {
 	g2 := gtx
 	g2.Constraints.Min = image.Point{}
 	g2.Constraints.Max.X = min(gtx.Dp(460), u.composerW)
@@ -2080,6 +2084,22 @@ func (u *UI) dropdownList(gtx C, o *ConfigOption, pos image.Point) {
 					})
 				}))
 			}
+			kids = append(kids, layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 5, Bottom: 5}.Layout(gtx, func(gtx C) D {
+					sz := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
+					fillRect(gtx, mix(u.p.Side, u.p.Fg, 0.15), sz, 0)
+					return D{Size: sz}
+				})
+			}), layout.Rigid(func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				txt, c := "Use "+o.currentName()+" for new sessions", u.p.Dim
+				if a.startsWith(o) {
+					txt, c = "✓ Used for new sessions", u.p.Fg
+				}
+				return u.hoverRow(gtx, &u.ddStart, false, func(gtx C) D {
+					return layout.Inset{Top: 5, Bottom: 5, Left: 10, Right: 10}.Layout(gtx, u.label(txt, u.size*0.82, c, false).Layout)
+				})
+			}))
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 		})
 	})

@@ -8,8 +8,10 @@ package main
 
 import (
 	"log"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 )
 
 // cloneConfig copies options, so changing one session's values can't alter another's.
@@ -31,9 +33,84 @@ func (app *App) fillDraft(s *Session) {
 	}
 	if len(s.Acct.NewCfg) > 0 {
 		s.Config = cloneConfig(s.Acct.NewCfg)
+		for i := range s.Config { // shown now, sent once the session exists (applyDefaults)
+			if o := &s.Config[i]; o.has(s.Acct.Cfg.Defaults[o.ID]) {
+				o.CurrentValue = s.Acct.Cfg.Defaults[o.ID]
+			}
+		}
 		return
 	}
 	app.askNewCfg(s.Acct)
+}
+
+// has reports whether v is one of o's choices.
+func (o *ConfigOption) has(v string) bool {
+	return slices.ContainsFunc(o.Options, func(c ConfigChoice) bool { return c.Value == v })
+}
+
+// startsWith reports whether a's new sessions start with o's current value.
+func (a *Account) startsWith(o *ConfigOption) bool {
+	if v := a.Cfg.Defaults[o.ID]; v != "" {
+		return v == o.CurrentValue
+	}
+	for i := range a.NewCfg {
+		if a.NewCfg[i].ID == o.ID {
+			return a.NewCfg[i].CurrentValue == o.CurrentValue
+		}
+	}
+	return false
+}
+
+// toggleDefault makes o's current value the one a's new sessions start with
+// or, if it already is, goes back to the agent's own default.
+func (app *App) toggleDefault(a *Account, o *ConfigOption) {
+	d := maps.Clone(a.Cfg.Defaults) // an open Accounts screen may hold the old one
+	if d == nil {
+		d = map[string]string{}
+	}
+	if !a.startsWith(o) {
+		d[o.ID] = o.CurrentValue
+		app.setToast("New " + app.who(a) + " sessions will use " + o.Name + ": " + o.currentName())
+	} else if d[o.ID] != "" {
+		delete(d, o.ID)
+		app.setToast("New " + app.who(a) + " sessions will use the agent's own " + o.Name)
+	}
+	a.Cfg.Defaults = d
+	saveConfig(app.cfg)
+}
+
+// applyDefaults sets the account's defaults and the choices made on the draft
+// (which win) on a session that just started or was reopened. One at a time,
+// the model first: which efforts there are can depend on it.
+func (app *App) applyDefaults(s *Session, picked map[string]string) {
+	done := map[string]bool{}
+	next := func() (id, value string) {
+		app.mu.Lock()
+		defer app.mu.Unlock()
+		for _, model := range []bool{true, false} {
+			for i := range s.Config {
+				o := &s.Config[i]
+				if (o.ID == "model") != model || done[o.ID] {
+					continue
+				}
+				if v, ok := picked[o.ID]; ok {
+					return o.ID, v
+				}
+				if v := s.Acct.Cfg.Defaults[o.ID]; v != o.CurrentValue && o.has(v) {
+					return o.ID, v
+				}
+			}
+		}
+		return "", ""
+	}
+	for {
+		id, value := next()
+		if id == "" {
+			return
+		}
+		done[id] = true
+		app.setConfigSync(s, id, value)
+	}
 }
 
 // askNewCfg reads the account's new-session settings in the background, once

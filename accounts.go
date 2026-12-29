@@ -159,6 +159,9 @@ func (d *acctDraft) config(newDir string) AccountConfig {
 		Accent:     d.accent,
 		Background: d.background,
 	}
+	if d.acct != nil {
+		c.Defaults = d.acct.Cfg.Defaults // set in the menus under the message box
+	}
 	if c.Agent == agentClaude {
 		c.Agent = "" // the default; keeps existing configs unchanged
 	}

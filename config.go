@@ -33,6 +33,10 @@ type AccountConfig struct {
 	Background string `toml:"background,omitempty"`
 	// DefaultDir is where new sessions start.
 	DefaultDir string `toml:"default_dir"`
+	// Defaults are the settings new sessions start with (mode, model, effort,
+	// ...), by the agent's ids for the setting and its value. A setting that
+	// isn't listed starts at the agent's own default.
+	Defaults map[string]string `toml:"defaults,omitempty"`
 }
 
 type Config struct {

@@ -81,6 +81,7 @@ type pane struct {
 
 	// dropdown menus (model, mode, ...)
 	ddOpen  string
+	ddStart widget.Clickable // "Use ... for new sessions" in the open menu
 	ddBtns  map[string]*widget.Clickable
 	ddItems map[string]*widget.Clickable
 
