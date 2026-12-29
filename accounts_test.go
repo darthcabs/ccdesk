@@ -58,6 +58,11 @@ func TestDraftConfig(t *testing.T) {
 }
 
 func TestAccentOverride(t *testing.T) {
+	for _, n := range []string{"dark", "light"} {
+		if p := paletteFor(AccountConfig{Theme: n}); p.OnAcc != onColor(p.Accent) {
+			t.Fatalf("%s without an accent: button text %v on %v", n, p.OnAcc, p.Accent)
+		}
+	}
 	p := paletteFor(AccountConfig{Theme: "dark", Accent: "#22a06b"})
 	if p.Accent != hex("#22a06b") || !p.Dark {
 		t.Fatalf("got %+v", p)

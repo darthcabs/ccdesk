@@ -59,6 +59,7 @@ func hex(s string) color.NRGBA {
 // color when it has one (Windows), else the first preset.
 func builtinPalette(dark bool) Palette {
 	p := baseBuiltinPalette(dark)
+	p.OnAcc = onColor(p.Accent)
 	if acc, ok := systemAccent(dark); ok {
 		p = withAccent(p, acc)
 	}
