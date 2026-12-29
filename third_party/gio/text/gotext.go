@@ -211,6 +211,11 @@ type shaperImpl struct {
 	}
 	parser parser
 
+	// ccdesk: the color emoji font (see ccdesk_emoji.go) and the current query.
+	emoji       *font.Face
+	emojiLooked bool
+	query       fontscan.Query
+
 	// Shaping and wrapping state.
 	shaper        shaping.HarfbuzzShaper
 	wrapper       shaping.LineWrapper
@@ -289,7 +294,7 @@ func (s *shaperImpl) addFace(f *font.Face, md giofont.Font) {
 // field and ensuring that any faces loaded as part of the search are registered with
 // ids so that they can be referred to by a GlyphID.
 func (s *shaperImpl) ResolveFace(r rune) *font.Face {
-	face := s.fontMap.ResolveFace(r)
+	face := s.resolveFace(r)
 	if face != nil {
 		family, aspect := s.fontMap.FontMetadata(face.Font)
 		md := opentype.DescriptionToFont(font.Description{
@@ -317,7 +322,7 @@ func (s *shaperImpl) shapeText(ppem fixed.Int26_6, lc system.Locale, txt []rune)
 		// the empty string contains no runes.
 		input.Face = s.faces[0]
 	}
-	inputs := s.segmenter.Split(input, s)
+	inputs := s.splitEmojiSpaces(s.joinKeycaps(s.segmenter.Split(input, s)))
 	// Shape all inputs.
 	if needed := len(inputs) - len(s.outScratchBuf); needed > 0 {
 		s.outScratchBuf = slices.Grow(s.outScratchBuf, needed)
@@ -398,10 +403,11 @@ func (s *shaperImpl) shapeAndWrapText(params Parameters, txt []rune) (_ []shapin
 			families = parsed
 		}
 	}
-	s.fontMap.SetQuery(fontscan.Query{
+	s.query = fontscan.Query{
 		Families: families,
 		Aspect:   opentype.FontToDescription(params.Font).Aspect,
-	})
+	}
+	s.fontMap.SetQuery(s.query)
 	if wc.TruncateAfterLines > 0 {
 		if len(params.Truncator) == 0 {
 			params.Truncator = "…"

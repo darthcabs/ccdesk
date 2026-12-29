@@ -69,6 +69,8 @@ func (u *UI) shapeToken(gtx C, st rstyle, s string) ([]text.Glyph, []int, int) {
 		PxPerEm:  fixed.I(gtx.Sp(unit.Sp(st.Size))),
 		MaxWidth: 1 << 24,
 		Locale:   gtx.Locale,
+		// lines are wrapped here, not by the shaper; it would drop the space after an emoji
+		DisableSpaceTrim: true,
 	}, s)
 	var gs []text.Glyph
 	for g, ok := u.shaper.NextGlyph(); ok; g, ok = u.shaper.NextGlyph() {
