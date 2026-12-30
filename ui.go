@@ -563,7 +563,7 @@ func (u *UI) layoutSidebar(gtx C) D {
 						layout.Rigid(func(gtx C) D {
 							fg := u.p.Dim
 							if u.accts.open {
-								fg = u.p.Accent
+								fg = u.p.Fg
 							}
 							return u.button(gtx, &u.accts.gear, "⚙ Accounts", u.p.Side, fg, true)
 						}),

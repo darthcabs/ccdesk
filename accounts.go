@@ -110,6 +110,16 @@ func (sc *accountsScreen) suggestKind(d *acctDraft) {
 	}
 }
 
+// agyTaken reports whether another account already uses agy's only login.
+func (sc *accountsScreen) agyTaken(d *acctDraft) bool {
+	for _, x := range sc.drafts {
+		if x != d && !x.removed && x.agent == agentAntigravity {
+			return true
+		}
+	}
+	return false
+}
+
 // suggestName names a new account after its agent and type, unless the user
 // has typed a name.
 func (sc *accountsScreen) suggestName(d *acctDraft) {
@@ -228,7 +238,7 @@ func (u *UI) saveAccounts() {
 		names[strings.ToLower(c.Name)] = true
 		if c.isAgy() {
 			if agy != "" {
-				sc.err = c.Name + " and " + agy + " are both Antigravity accounts; agy has one login per computer."
+				sc.err = c.Name + " and " + agy + " are both Antigravity accounts, but Google's Antigravity CLI keeps a single login per computer."
 				return
 			}
 			agy = c.Name
@@ -366,7 +376,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 	}
 	for _, d := range sc.drafts {
 		for i, id := range agentIDs {
-			if d.agentBtns[i].Clicked(gtx) && d.acct == nil {
+			if d.agentBtns[i].Clicked(gtx) && d.acct == nil && !(id == agentAntigravity && sc.agyTaken(d)) {
 				d.agent = id
 				sc.suggestKind(d)
 				sc.suggestName(d)
@@ -428,7 +438,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 					return u.centered(gtx, func(gtx C) D {
 						if i == len(sc.drafts) {
 							return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
-								return u.button(gtx, &sc.addBtn, "+ Add account", u.p.Bg, u.p.Accent, true)
+								return u.button(gtx, &sc.addBtn, "+ Add account", u.p.Bg, u.p.Fg, true)
 							})
 						}
 						return u.accountCard(gtx, sc.drafts[i])
@@ -470,6 +480,14 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 						}),
 						layout.Rigid(layout.Spacer{Height: 10}.Layout),
 						layout.Rigid(func(gtx C) D { return u.agentRow(gtx, d) }),
+						layout.Rigid(func(gtx C) D {
+							if d.acct != nil || !u.accts.agyTaken(d) {
+								return D{}
+							}
+							return layout.Inset{Top: 6, Left: 150}.Layout(gtx, u.label(
+								"Google's Antigravity CLI keeps a single login per computer, so it can't have a second account here.",
+								u.size*0.78, u.p.Dim, false).Layout)
+						}),
 						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(func(gtx C) D { return u.kindRow(gtx, d) }),
 						layout.Rigid(layout.Spacer{Height: 6}.Layout),
@@ -569,6 +587,15 @@ func (u *UI) agentRow(gtx C, d *acctDraft) D {
 			}
 			var kids []layout.FlexChild
 			for i, id := range agentIDs {
+				if id == agentAntigravity && u.accts.agyTaken(d) {
+					kids = append(kids, layout.Rigid(func(gtx C) D { // looks disabled; the card says why
+						return borderBox(gtx, withAlpha(u.p.Dim, 0x40), 6, 1, func(gtx C) D {
+							return layout.Inset{Top: 5, Bottom: 5, Left: 12, Right: 12}.Layout(gtx,
+								u.label(productName(id), u.size*0.82, withAlpha(u.p.Dim, 0x80), true).Layout)
+						})
+					}))
+					continue
+				}
 				kids = append(kids, choice(&d.agentBtns[i], productName(id), d.agent == id))
 			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)

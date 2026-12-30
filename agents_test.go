@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -146,5 +147,28 @@ func TestSuggestKind(t *testing.T) {
 	sc.suggestKind(d)
 	if d.kind.Value != kindPersonal {
 		t.Errorf("the picked type changed to %q", d.kind.Value)
+	}
+}
+
+// agy has one login per computer, so a second account can't choose it.
+func TestSecondAntigravity(t *testing.T) {
+	g := newPaneRig(t)
+	g.u.openAccounts()
+	g.u.addAccountDraft()
+	g.u.addAccountDraft()
+	sc := &g.u.accts
+	first, second := sc.drafts[len(sc.drafts)-2], sc.drafts[len(sc.drafts)-1]
+	agy := slices.Index(agentIDs[:], agentAntigravity)
+	pick := func(d *acctDraft) string {
+		d.agentBtns[agy].Click()
+		g.frame()
+		return d.agent
+	}
+	if pick(first) != agentAntigravity || pick(second) == agentAntigravity {
+		t.Fatalf("agents %q and %q", first.agent, second.agent)
+	}
+	first.removed = true
+	if pick(second) != agentAntigravity {
+		t.Fatal("still blocked after removing the other account")
 	}
 }
