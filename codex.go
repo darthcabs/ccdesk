@@ -15,18 +15,26 @@ import (
 	"strings"
 )
 
-// codexBinary finds the Codex CLI on PATH. Omarchy's dispatcher of the same
-// name is skipped: it picks an account itself, and here the account decides.
+// codexBinary finds the Codex CLI on PATH.
 func codexBinary() (string, error) {
+	if p := cliOnPath("codex"); p != "" {
+		return p, nil
+	}
+	return "", errors.New("the Codex CLI (codex) isn't installed or not on PATH")
+}
+
+// cliOnPath finds an agent's CLI ("" if it isn't there). Omarchy's dispatcher of
+// the same name is skipped: it picks an account itself, and here the account decides.
+func cliOnPath(name string) string {
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if dir == "" || strings.Contains(filepath.ToSlash(dir), "/omarchy/agent-accounts/bin") {
 			continue
 		}
-		if p, err := exec.LookPath(filepath.Join(dir, "codex")); err == nil {
-			return p, nil
+		if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			return p
 		}
 	}
-	return "", errors.New("the Codex CLI (codex) isn't installed or not on PATH")
+	return ""
 }
 
 // codexConnector is the command that runs codex-acp: the configured or default

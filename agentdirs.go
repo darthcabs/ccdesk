@@ -6,6 +6,7 @@ package main
 //	agents\claude       claude-agent-acp.exe, claude.exe
 //	agents\codex        codex-acp\, node.exe, and Codex's own package (bin\codex.exe, ...)
 //	agents\antigravity  agy.exe
+//	agents\grok         grok.exe
 
 import (
 	"os"
@@ -25,7 +26,7 @@ func bundledPath(root, p string) string {
 	return filepath.Join(root, p)
 }
 
-// withBundledAgents appends the folders holding agy, codex and node to a PATH
+// withBundledAgents appends the folders holding agy, codex, grok and node to a PATH
 // value, if they exist under root. They go last so that programs the user
 // installed win, both for ccdesk and for the commands agents run.
 func withBundledAgents(path, root string) string {
@@ -34,6 +35,7 @@ func withBundledAgents(path, root string) string {
 		filepath.Join(agentCodex, "bin"), // codex
 		agentCodex,                       // node
 		agentAntigravity,                 // agy
+		agentGrok,                        // grok
 	} {
 		dir := filepath.Join(root, "agents", d)
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {

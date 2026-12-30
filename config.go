@@ -20,8 +20,8 @@ type AccountConfig struct {
 	// Type is "personal" or "enterprise", shown under the agent's name. Empty
 	// (accounts from before it existed) = guessed from the name, see kind.
 	Type string `toml:"type,omitempty"`
-	// ConfigDir is passed as CLAUDE_CONFIG_DIR (or CODEX_HOME). Empty = the
-	// agent's default (~/.claude, ~/.codex). Unused for Antigravity.
+	// ConfigDir is passed as CLAUDE_CONFIG_DIR (or CODEX_HOME, GROK_HOME).
+	// Empty = the agent's default (~/.claude, ~/.codex, ~/.grok). Unused for Antigravity.
 	ConfigDir string `toml:"config_dir"`
 	// Theme is "auto" (follow the system's light/dark setting), "light", "dark",
 	// an Omarchy theme name, or "current" (Omarchy's active theme).
@@ -55,6 +55,8 @@ type Config struct {
 	Connector         string `toml:"connector"`
 	// Agy is the Antigravity CLI used by antigravity accounts; empty = agy on PATH.
 	Agy string `toml:"agy,omitempty"`
+	// Grok is the Grok CLI used by grok accounts; empty = grok on PATH.
+	Grok string `toml:"grok,omitempty"`
 	// CodexConnector is codex-acp (its dist/index.js or a program); empty = the
 	// one installed by scripts/install-codex-connector.sh, else codex-acp on PATH.
 	CodexConnector string `toml:"codex_connector,omitempty"`
@@ -179,6 +181,8 @@ func (a AccountConfig) homeVar() (name, def string) {
 		return "", ""
 	case agentCodex:
 		return "CODEX_HOME", filepath.Join(home(), ".codex")
+	case agentGrok:
+		return "GROK_HOME", filepath.Join(home(), ".grok")
 	}
 	return "CLAUDE_CONFIG_DIR", filepath.Join(home(), ".claude")
 }
@@ -197,7 +201,7 @@ func (a AccountConfig) credentials() string {
 	switch a.agent() {
 	case agentAntigravity:
 		return ""
-	case agentCodex:
+	case agentCodex, agentGrok:
 		return filepath.Join(a.configHome(), "auth.json")
 	}
 	return filepath.Join(a.configHome(), ".credentials.json")

@@ -107,6 +107,8 @@ func (sc *accountsScreen) suggestName(d *acctDraft) {
 		name = "Codex"
 	case agentAntigravity:
 		name = "Antigravity"
+	case agentGrok:
+		name = "Grok"
 	}
 	taken := func(n string) bool {
 		for _, x := range sc.drafts {
@@ -125,17 +127,17 @@ func (sc *accountsScreen) suggestName(d *acctDraft) {
 }
 
 // newDir is the folder a new account gets when none is typed: ~/.claude-<name>.
-// The first Codex account takes ~/.codex, which the codex CLI already uses.
+// The first Codex or Grok account takes the folder its CLI already uses.
 func (sc *accountsScreen) newDir(d *acctDraft) string {
 	base := "~/.claude"
-	if d.agent == agentCodex {
-		base = "~/.codex"
+	if d.agent == agentCodex || d.agent == agentGrok {
+		base = "~/." + d.agent
 		first := true
 		for _, x := range sc.drafts {
 			if x == d {
 				break
 			}
-			if !x.removed && x.agent == agentCodex && (AccountConfig{Agent: agentCodex, ConfigDir: strings.TrimSpace(x.dir.Text())}).configHome() == filepath.Join(home(), ".codex") {
+			if !x.removed && x.agent == d.agent && (AccountConfig{Agent: d.agent, ConfigDir: strings.TrimSpace(x.dir.Text())}).configHome() == expandHome(base) {
 				first = false
 			}
 		}
@@ -449,8 +451,10 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 							label, hint := "Claude folder", "~/.claude (Claude's default)"
 							if d.agent == agentCodex {
 								label, hint = "Codex folder", "~/.codex (Codex's default)"
+							} else if d.agent == agentGrok {
+								label, hint = "Grok folder", "~/.grok (Grok's default)"
 							}
-							if dir := u.accts.newDir(d); d.acct == nil && dir != "~/.codex" {
+							if dir := u.accts.newDir(d); d.acct == nil && dir != "~/."+d.agent {
 								hint = dir + " (created for you)"
 							}
 							return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {

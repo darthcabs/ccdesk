@@ -42,7 +42,8 @@ func TestWithBundledAgents(t *testing.T) {
 	}
 	bin := filepath.Dir(touch(t, root, "agents", agentCodex, "bin", "codex.exe"))
 	agy := filepath.Dir(touch(t, root, "agents", agentAntigravity, "agy.exe"))
-	added := bin + sep + filepath.Dir(bin) + sep + agy
+	grok := filepath.Dir(touch(t, root, "agents", agentGrok, "grok.exe"))
+	added := bin + sep + filepath.Dir(bin) + sep + agy + sep + grok
 	for in, want := range map[string]string{"a" + sep: "a" + sep + added, "": added} {
 		if got := withBundledAgents(in, root); got != want {
 			t.Errorf("withBundledAgents(%q) = %q, want %q", in, got, want)

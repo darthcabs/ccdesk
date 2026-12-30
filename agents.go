@@ -1,8 +1,8 @@
 package main
 
 // Agents: an account drives Claude Code (through claude-agent-acp), OpenAI Codex
-// (through codex-acp, see codex.go) or Google Antigravity (through `agy acp`, the
-// CLI's built-in ACP server). All speak ACP, so sessions, prompts, tool calls and permissions share one code
+// (through codex-acp, see codex.go), Grok Build (see grok.go) or Google
+// Antigravity (through `agy acp`, the CLI's built-in ACP server). All speak ACP, so sessions, prompts, tool calls and permissions share one code
 // path; this file holds what differs.
 //
 // Antigravity differences handled here:
@@ -26,10 +26,11 @@ const (
 	agentClaude      = "claude"
 	agentAntigravity = "antigravity"
 	agentCodex       = "codex"
+	agentGrok        = "grok"
 )
 
 // agentIDs lists the agents in the order the Accounts screen offers them.
-var agentIDs = [...]string{agentClaude, agentCodex, agentAntigravity}
+var agentIDs = [...]string{agentClaude, agentCodex, agentGrok, agentAntigravity}
 
 // productName is an agent's full name, for the Accounts screen.
 func productName(agent string) string {
@@ -38,6 +39,8 @@ func productName(agent string) string {
 		return "ChatGPT Codex"
 	case agentAntigravity:
 		return "Google Antigravity"
+	case agentGrok:
+		return "Grok Build"
 	}
 	return "Claude Code"
 }
@@ -45,7 +48,7 @@ func productName(agent string) string {
 // agent is the account's agent id, defaulting to Claude.
 func (c AccountConfig) agent() string {
 	switch t := strings.ToLower(strings.TrimSpace(c.Agent)); t {
-	case agentAntigravity, agentCodex:
+	case agentAntigravity, agentCodex, agentGrok:
 		return t
 	}
 	return agentClaude
@@ -53,14 +56,17 @@ func (c AccountConfig) agent() string {
 
 func (c AccountConfig) isAgy() bool   { return c.agent() == agentAntigravity }
 func (c AccountConfig) isCodex() bool { return c.agent() == agentCodex }
+func (c AccountConfig) isGrok() bool  { return c.agent() == agentGrok }
 
-// agentName is the agent's display name ("Claude", "Codex", "Antigravity").
+// agentName is the agent's display name ("Claude", "Codex", "Grok", "Antigravity").
 func (a *Account) agentName() string {
 	switch a.Cfg.agent() {
 	case agentCodex:
 		return "Codex"
 	case agentAntigravity:
 		return "Antigravity"
+	case agentGrok:
+		return "Grok"
 	}
 	return "Claude"
 }
@@ -117,6 +123,8 @@ func (a *Account) cliName() string {
 		return "Codex CLI"
 	case agentAntigravity:
 		return "Antigravity CLI"
+	case agentGrok:
+		return "Grok CLI"
 	}
 	return "Claude Code CLI"
 }
@@ -146,6 +154,10 @@ func (app *App) connectorCommand(a *Account) (string, []string, error) {
 	if a.Cfg.isCodex() {
 		return app.codexConnector()
 	}
+	if a.Cfg.isGrok() {
+		bin, err := app.grokBinary()
+		return bin, []string{"agent", "stdio"}, err
+	}
 	return connectorPath(app.cfg.Connector), nil, nil
 }
 
@@ -154,6 +166,8 @@ func (app *App) cliBinary(a *Account) (string, error) {
 	switch a.Cfg.agent() {
 	case agentCodex:
 		return codexBinary()
+	case agentGrok:
+		return app.grokBinary()
 	case agentAntigravity:
 		return app.agyBinary()
 	}
@@ -303,7 +317,8 @@ func looksLoggedOut(s string) bool {
 
 // ---------------------------------------------------------------------------
 // agystate: sessions removed from the list and renamed titles, which agy's
-// ACP server can't store. Kept per account in the config folder.
+// ACP server can't store. Grok accounts use it for removed sessions. Kept per
+// account in the config folder.
 
 type agyState struct {
 	Hidden []string          `json:"hidden,omitempty"`
@@ -313,7 +328,7 @@ type agyState struct {
 var agyStateMu sync.Mutex
 
 func agyStatePath(a *Account) string {
-	return filepath.Join(configDir(), "antigravity-"+firstNonEmpty(slug(a.Cfg.Name), "account")+".json")
+	return filepath.Join(configDir(), a.Cfg.agent()+"-"+firstNonEmpty(slug(a.Cfg.Name), "account")+".json")
 }
 
 func loadAgyState(a *Account) agyState {

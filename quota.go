@@ -93,6 +93,10 @@ func (app *App) fetchQuotaLocked(a *Account, maxAge time.Duration) {
 		app.fetchAgyQuota(a)
 		return
 	}
+	if a.Cfg.isGrok() {
+		app.fetchGrokQuota(a)
+		return
+	}
 	a.quotaFetching = true
 	go func() {
 		var res struct {

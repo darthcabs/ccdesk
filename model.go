@@ -60,6 +60,8 @@ type Account struct {
 	newBtn widget.Clickable
 	filter widget.Clickable
 
+	grokMode sync.Mutex // one mode change at a time (grok.go)
+
 	quotaAt       time.Time // when Quota last changed
 	quotaFetching bool
 }
@@ -145,6 +147,7 @@ type Item struct {
 	permCh    chan string
 	PermDone  string
 	PermTitle string
+	PermHead  string // instead of "Permission needed"
 
 	// UI state
 	expanded   bool
@@ -229,6 +232,7 @@ type Session struct {
 
 	Modes    []Mode
 	ModeID   string
+	grokPerm string // Grok's permission mode, "" = ask (ModeID may be plan)
 	Commands []Command
 	Config   []ConfigOption
 	// values chosen on a draft, applied right after the session is created
@@ -317,6 +321,9 @@ type sessionUpdate struct {
 }
 
 func (s *Session) applyUpdate(u *sessionUpdate) {
+	if s.isGrok() {
+		tidyGrok(u)
+	}
 	switch u.SessionUpdate {
 	case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk":
 		kind := KUser
@@ -338,6 +345,9 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 		}
 		switch cb.Type {
 		case "text":
+			if kind == KUser && s.isGrok() {
+				cb.Text = grokInterjectRe.ReplaceAllString(cb.Text, "$1")
+			}
 			it.Text += cb.Text
 		case "image":
 			if data, err := base64.StdEncoding.DecodeString(cb.Data); err == nil {
@@ -452,15 +462,13 @@ func (s *Session) applyUpdate(u *sessionUpdate) {
 		s.Acct.Commands = u.AvailableCommands
 	case "config_option_update":
 		if len(u.ConfigOptions) > 0 {
-			s.Config = u.ConfigOptions
+			s.setOptions(u.ConfigOptions)
 		}
 	case "current_mode_update":
-		s.ModeID = u.CurrentModeID
-		for i := range s.Config {
-			if s.Config[i].ID == "mode" {
-				s.Config[i].CurrentValue = u.CurrentModeID
-			}
+		if s.isGrok() && u.CurrentModeID != grokPlan {
+			u.CurrentModeID = firstNonEmpty(s.grokPerm, grokDefault)
 		}
+		s.showMode(u.CurrentModeID)
 	}
 }
 
@@ -660,6 +668,9 @@ func (app *App) startAccount(a *Account) {
 			env = append(env, "CODEX_PATH="+bin)
 		}
 	}
+	if a.Cfg.isGrok() {
+		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "GROK_HOME=") })
+	}
 	if v, _ := a.Cfg.homeVar(); v != "" && a.Cfg.ConfigDir != "" {
 		env = append(env, v+"="+expandHome(a.Cfg.ConfigDir))
 	}
@@ -782,7 +793,7 @@ func (app *App) refreshSessions(a *Account) {
 			break
 		}
 	}
-	if a.Cfg.isAgy() {
+	if a.Cfg.isAgy() || a.Cfg.isGrok() {
 		all = applyAgyState(a, all)
 	}
 	app.mu.Lock()
@@ -839,6 +850,9 @@ func (app *App) onNotify(a *Account, method string, params json.RawMessage) {
 	var p struct {
 		SessionID string        `json:"sessionId"`
 		Update    sessionUpdate `json:"update"`
+		Meta      struct {
+			TotalTokens int `json:"totalTokens"` // Grok
+		} `json:"_meta"`
 	}
 	if json.Unmarshal(params, &p) != nil {
 		return
@@ -846,6 +860,9 @@ func (app *App) onNotify(a *Account, method string, params json.RawMessage) {
 	app.mu.Lock()
 	if s := app.findSession(a, p.SessionID); s != nil {
 		s.applyUpdate(&p.Update)
+		if p.Meta.TotalTokens > 0 {
+			s.Used = p.Meta.TotalTokens
+		}
 	}
 	app.mu.Unlock()
 	app.invalidate()
@@ -871,36 +888,52 @@ func (app *App) onRequest(a *Account, method string, params json.RawMessage) (an
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
-		ch := make(chan string, 1)
 		app.mu.Lock()
 		s := app.findSession(a, p.SessionID)
 		if s == nil {
 			app.mu.Unlock()
 			return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil
 		}
+		app.mu.Unlock()
 		title := p.ToolCall.Title
+		if a.Cfg.isGrok() {
+			title, p.ToolCall.RawInput = grokTitle(title), grokInput(p.ToolCall.RawInput)
+		}
+		app.mu.Lock()
 		if t := s.byTool[p.ToolCall.ToolCallID]; t != nil && title == "" {
 			title = t.Title
 		}
-		it := &Item{Kind: KPerm, permCh: ch, PermTitle: title}
+		it := &Item{Kind: KPerm, PermTitle: title}
 		if len(p.ToolCall.RawInput) > 0 && string(p.ToolCall.RawInput) != "null" {
 			it.Input, it.Diff = permText(title, p.ToolCall.RawInput, p.ToolCall.Content)
 		}
 		for _, o := range p.Options {
 			it.PermOpts = append(it.PermOpts, &PermOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
 		}
-		s.add(it)
-		s.follow = true
 		app.mu.Unlock()
-		app.notifyUser(app.who(a)+": permission needed", title)
-		app.invalidate()
-		choice := <-ch
+		choice := app.ask(s, it, "permission needed")
 		if choice == "" {
 			return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil
 		}
 		return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": choice}}, nil
 	}
+	if res, ok := app.onGrokRequest(a, method, params); ok {
+		return res, nil
+	}
 	return nil, &rpcError{Code: -32601, Message: "method not supported by ccdesk: " + method}
+}
+
+// ask shows a card with buttons and waits for the answer: the chosen option's
+// ID, or "" if the turn ended first.
+func (app *App) ask(s *Session, it *Item, what string) string {
+	it.permCh = make(chan string, 1)
+	app.mu.Lock()
+	s.add(it)
+	s.follow = true
+	app.mu.Unlock()
+	app.notifyUser(app.who(s.Acct)+": "+what, it.PermTitle)
+	app.invalidate()
+	return <-it.permCh
 }
 
 // openSession shows an existing session in the focused pane.
@@ -954,7 +987,7 @@ func (app *App) loadSession(info *SessionInfo) *Session {
 				}
 			}
 			if len(res.ConfigOptions) > 0 {
-				s.Config = res.ConfigOptions
+				s.setOptions(res.ConfigOptions)
 			}
 		}
 		if s.pendingNote != "" {
@@ -971,6 +1004,15 @@ func (app *App) loadSession(info *SessionInfo) *Session {
 		app.mu.Unlock()
 		if err == nil && a.Cfg.isAgy() { // agy forgets a session's settings when it's closed
 			app.applyDefaults(s, nil)
+		}
+		if err == nil && a.Cfg.isGrok() { // Grok remembers the others, not the mode
+			app.mu.Lock()
+			mode := a.Cfg.Defaults["mode"]
+			ask := s.ModeID == grokDefault
+			app.mu.Unlock()
+			if mode != "" && mode != grokDefault && ask {
+				app.setConfigSync(s, "mode", mode)
+			}
 		}
 		app.invalidate()
 	}()
@@ -994,6 +1036,10 @@ func (app *App) sendPrompt(s *Session, text string, imgs []*Attachment) {
 	s.follow = true
 	if s.Acct.Cfg.isCodex() && s.Busy && s.ID != "" && !strings.HasPrefix(strings.TrimSpace(text), "/") {
 		go app.steer(s, blocks)
+		return
+	}
+	if s.isGrok() && s.Busy && s.ID != "" && !strings.HasPrefix(strings.TrimSpace(text), "/") {
+		go app.interject(s, text, blocks)
 		return
 	}
 	app.startPrompt(s, blocks)
@@ -1050,9 +1096,12 @@ func (app *App) startPrompt(s *Session, blocks []map[string]any) {
 				s.Modes = res.Modes.AvailableModes
 				s.ModeID = res.Modes.CurrentModeID
 			}
+			if a.Cfg.isGrok() {
+				s.ModeID = "" // it starts in Default; a choice on the draft comes next
+			}
 			if len(res.ConfigOptions) > 0 {
-				s.Config = res.ConfigOptions
-				a.NewCfg = cloneConfig(res.ConfigOptions)
+				s.setOptions(res.ConfigOptions)
+				a.NewCfg = cloneConfig(s.Config)
 			}
 			app.sessions[skey(a, s.ID)] = s
 			pending := s.pendingCfg
@@ -1152,12 +1201,17 @@ func (app *App) setConfigSync(s *Session, id, value string) {
 	var res struct {
 		ConfigOptions []ConfigOption `json:"configOptions"`
 	}
-	err := c.Call("session/set_config_option", map[string]any{"sessionId": s.ID, "configId": id, "value": value}, &res)
+	var err error
+	if id == "mode" && s.isGrok() {
+		err = app.setGrokMode(s, value)
+	} else {
+		err = c.Call("session/set_config_option", map[string]any{"sessionId": s.ID, "configId": id, "value": value}, &res)
+	}
 	app.mu.Lock()
 	if err != nil {
 		s.add(&Item{Kind: KError, Text: "Could not change " + id + ": " + err.Error()})
 	} else if len(res.ConfigOptions) > 0 {
-		s.Config = res.ConfigOptions
+		s.setOptions(res.ConfigOptions)
 	}
 	app.mu.Unlock()
 	app.invalidate()
@@ -1268,8 +1322,8 @@ func (app *App) removeSessionByID(a *Account, id string) {
 	c := a.client
 	go func() {
 		var err error
-		if a.Cfg.isAgy() {
-			err = agyHide(a, id) // agy has no session/delete
+		if a.Cfg.isAgy() || a.Cfg.isGrok() {
+			err = agyHide(a, id) // agy has no session/delete, and Grok's deletes the conversation itself
 		} else if c != nil {
 			err = c.Call("session/delete", map[string]any{"sessionId": id}, nil)
 		} else {
@@ -1305,6 +1359,8 @@ func (app *App) renameSession(info *SessionInfo, title string) {
 		var err error
 		if a.Cfg.isAgy() {
 			err = agyRename(a, id, title) // agy has no session/set_title
+		} else if c != nil && a.Cfg.isGrok() {
+			err = c.Call("_x.ai/session/rename", map[string]any{"sessionId": id, "title": title}, nil)
 		} else if c != nil {
 			err = c.Call("session/set_title", map[string]any{"sessionId": id, "title": title}, &res)
 		} else {

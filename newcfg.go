@@ -156,7 +156,9 @@ func (app *App) readNewCfg(a *Account, c *ACPClient, cwd string) {
 	}
 	app.mu.Lock()
 	if a.client == c && len(a.NewCfg) == 0 {
-		a.NewCfg = cloneConfig(res.ConfigOptions)
+		draft := &Session{Acct: a}
+		draft.setOptions(res.ConfigOptions)
+		a.NewCfg = cloneConfig(draft.Config)
 	}
 	if p := res.Meta.plan(); p != "" && a.client == c {
 		a.tier, a.Plan = p, p
@@ -168,6 +170,9 @@ func (app *App) readNewCfg(a *Account, c *ACPClient, cwd string) {
 	}
 	if err := agent.Call("session/close", map[string]any{"sessionId": res.SessionID}, nil); err != nil {
 		log.Printf("%s: closing the settings session: %v", a.Cfg.Name, err)
+	}
+	if a.Cfg.isGrok() {
+		grokDropEmpty(a, c, res.SessionID)
 	}
 }
 

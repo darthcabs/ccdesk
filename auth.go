@@ -78,6 +78,13 @@ func (app *App) login(a *Account, methodID string, note func(text string, isErr 
 			return
 		}
 		command, args = bin, []string{"login"}
+	} else if a.Cfg.isGrok() {
+		bin, err := app.grokBinary()
+		if err != nil {
+			note(err.Error(), true)
+			return
+		}
+		command, args = bin, []string{"login"}
 	} else {
 		m := app.claudeAuthMethod(a, methodID)
 		if m == nil {

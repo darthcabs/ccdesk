@@ -1247,7 +1247,7 @@ func (u *UI) layoutPerm(gtx C, it *Item) D {
 	return borderBox(gtx, u.p.Accent, 8, 2, func(gtx C) D {
 		return layout.UniformInset(12).Layout(gtx, func(gtx C) D {
 			kids := []layout.FlexChild{
-				layout.Rigid(u.label("Permission needed", u.size*0.8, u.p.Accent, true).Layout),
+				layout.Rigid(u.label(firstNonEmpty(it.PermHead, "Permission needed"), u.size*0.8, u.p.Accent, true).Layout),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, func(gtx C) D {
 						l := u.label(showTabs(it.PermTitle), u.size, u.p.Bright, false)
@@ -1269,23 +1269,44 @@ func (u *UI) layoutPerm(gtx C, it *Item) D {
 				kids = append(kids, layout.Rigid(u.label("→ "+it.PermDone, u.size*0.85, u.p.Dim, false).Layout))
 			} else {
 				kids = append(kids, layout.Rigid(func(gtx C) D {
-					var bs []layout.FlexChild
+					var bs []layout.Widget
 					for _, o := range it.PermOpts {
-						bs = append(bs, layout.Rigid(func(gtx C) D {
-							return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D {
+						bs = append(bs, func(gtx C) D {
+							return layout.Inset{Right: 8, Bottom: 6}.Layout(gtx, func(gtx C) D {
 								if strings.HasPrefix(o.Kind, "allow") {
 									return u.button(gtx, &o.btn, o.Name, u.p.Accent, u.p.OnAcc, false)
 								}
 								return u.button(gtx, &o.btn, o.Name, u.p.Bg, u.p.Fg, true)
 							})
-						}))
+						})
 					}
-					return layout.Flex{}.Layout(gtx, bs...)
+					return flow(gtx, bs)
 				}))
 			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 		})
 	})
+}
+
+// flow lays widgets out side by side, on as many lines as they need.
+func flow(gtx C, ws []layout.Widget) D {
+	gtx.Constraints.Min = image.Point{}
+	w := gtx.Constraints.Max.X
+	var x, y, line int
+	for _, f := range ws {
+		m := op.Record(gtx.Ops)
+		d := f(gtx)
+		call := m.Stop()
+		if x > 0 && x+d.Size.X > w {
+			x, y, line = 0, y+line, 0
+		}
+		t := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		t.Pop()
+		x += d.Size.X
+		line = max(line, d.Size.Y)
+	}
+	return D{Size: image.Pt(w, y+line)}
 }
 
 // ---------------------------------------------------------------------------

@@ -121,6 +121,8 @@ permissions and history, exactly as they are in the terminal.
 - **`/login` and `/logout`** work from inside the app.
 - **ChatGPT Codex too:** an account can drive OpenAI's Codex with your ChatGPT plan, in the same
   window (see [ChatGPT Codex accounts](#chatgpt-codex-accounts)).
+- **Grok Build too:** an account can drive xAI's `grok` CLI with your SuperGrok or X Premium+ plan
+  (see [Grok Build accounts](#grok-build-accounts)).
 - **Google Antigravity too:** an account can drive Antigravity's `agy` CLI instead of Claude
   Code, with its sessions, tool calls, permissions, Gemini model and thinking-level menus and
   weekly usage ring in the same window.
@@ -225,7 +227,7 @@ Then start **ccdesk** from your app launcher, or run `ccdesk`.
    sit together there. (Beside `ccdesk.exe`, as in older versions, works too.)
 3. Start `ccdesk.exe`, and pin it to Start or the taskbar if you like.
 
-**Codex and Antigravity** can be portable too, with nothing to install: put their programs in the
+**Codex, Grok and Antigravity** can be portable too, with nothing to install: put their programs in the
 `agents` folder. Copies already on `PATH` are used first.
 
 ```text
@@ -237,6 +239,7 @@ C:\ccdesk\
                    node.exe from the Node.js zip, and
                    codex-acp\ (the codex-acp npm package, with dist\index.js)
     antigravity\   antigravity.exe from Antigravity CLI's releases, renamed to agy.exe
+    grok\          grok.exe, xAI's Grok CLI
 ```
 
 ccdesk.exe isn't code-signed, so Windows SmartScreen may warn on first start: choose **More info**
@@ -305,7 +308,7 @@ Each account is a Claude Code config folder with its own login, settings and his
 account you can set:
 
 - **Name**: identifies the account in ccdesk.
-- **Type**: Personal or Enterprise, shown beside the agent's name (Claude, Antigravity, Codex)
+- **Type**: Personal or Enterprise, shown beside the agent's name (Claude, Codex, Grok, Antigravity)
   in the account list, the session list and the header. If two accounts have the same agent
   and type, their names are shown instead.
 - **Claude folder**: Claude's default folder (`~/.claude`), or any other folder.
@@ -335,6 +338,24 @@ the [codex-acp](https://github.com/agentclientprotocol/codex-acp) connector, whi
 - **Remove from list** archives the conversation in Codex; `codex unarchive <id>` brings it back.
 - **Open in Codex CLI** runs `codex resume <id>`.
 - A message sent while Codex works joins the running turn, as with Claude.
+
+### Grok Build accounts
+
+When adding an account, choose **Grok Build**. It needs xAI's [Grok CLI](https://github.com/xai-org/grok-build)
+(`grok`) on `PATH`, or its path in `grok` in the config, and a Grok plan that includes Grok Build.
+ccdesk runs `grok agent stdio`, its built-in ACP server.
+
+- **Login:** `/login` or **Log in** runs `grok login` in a terminal. The first Grok account uses
+  `~/.grok`, others get a folder of their own (`GROK_HOME`).
+- **Mode:** Default asks before edits and commands, Auto lets Grok decide what's safe, Plan changes
+  nothing until you approve the plan, and Always approve never asks. Grok forgets the mode when a
+  session is closed, so a reopened one starts in the account's default mode.
+- **Questions and plans** from Grok appear in the conversation, with buttons to answer them.
+- **Usage ring:** the plan's weekly or monthly limit.
+- **Remove from list** is kept by ccdesk, in `grok-<account>.json` next to the config. The
+  conversation itself stays in Grok; `grok sessions delete <id>` deletes it.
+- **Open in Grok CLI** runs `grok --resume <id>`.
+- A message sent while Grok works joins the running turn, as with Claude.
 
 ### Google Antigravity accounts
 
@@ -394,6 +415,7 @@ new_session_account = ""             # set by the color drop beside + New sessio
 connector          = "~/.local/lib/claude-agent-acp/current/claude-agent-acp"
 codex_connector    = ""              # codex-acp for codex accounts; "" = the installed one
 agy                = ""              # Antigravity CLI for antigravity accounts; "" = agy on PATH
+grok               = ""              # Grok CLI for grok accounts; "" = grok on PATH
 hidden_options     = ["Fast mode", "Agent"]  # session menus not to show under the message box
 prompt_suggestions = true            # show Claude's suggested next prompt
 show_thinking      = true            # stream Claude's thinking summaries
@@ -416,7 +438,7 @@ show_thinking      = true            # stream Claude's thinking summaries
 
 [[account]]
   name        = "Antigravity"
-  agent       = "antigravity"        # "" or "claude" (the default) | "codex" | "antigravity"
+  agent       = "antigravity"        # "" or "claude" (the default) | "codex" | "grok" | "antigravity"
   theme       = "auto"
   default_dir = "~/Projects"
   [account.defaults]                 # optional: what new sessions start with (set from the menus)
@@ -482,6 +504,7 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `agents.go` | what differs for Antigravity accounts (`agy acp`, usage, login, rename/remove) |
 | `acctpick.go` | the + New session button and its color drop |
 | `codex.go` | what differs for Codex accounts (connector, quota labels, steering) |
+| `grok.go` | what differs for Grok accounts (modes, usage, questions, plan approval) |
 | `agentdirs.go` | the `agents` folder beside ccdesk.exe (Windows) |
 | `newcfg.go` | the settings a new session starts with |
 | `toolinput.go` | tool calls' arguments as readable text, for tool and permission cards |
