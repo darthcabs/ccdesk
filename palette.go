@@ -1,12 +1,12 @@
 package main
 
-// Built-in themes (auto / light / dark) and per-account accent colors, so ccdesk
-// works without Omarchy. Omarchy themes are offered as well when installed.
+// Built-in themes (auto / light / dark), so ccdesk works without Omarchy, and
+// each account's own accent, background and text colors on top of the theme.
 
 import (
 	"image/color"
 	"os"
-	"strings"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -16,19 +16,28 @@ var accentPresets = []string{"#3b82f6", "#e8743b", "#22a06b", "#8b5cf6", "#e0457
 
 func isBuiltinTheme(name string) bool { return name == "auto" || name == "light" || name == "dark" }
 
-// hasOmarchy reports whether Omarchy themes are available on this machine.
+// hasOmarchy reports whether this machine has an Omarchy theme to follow.
 func hasOmarchy() bool {
-	_, err := os.Stat(currentThemeDir())
-	return err == nil && len(ListThemes()) > 0
+	_, err := os.Stat(filepath.Join(currentThemeDir(), "colors.toml"))
+	return err == nil
 }
 
-// defaultTheme is the theme for a fresh account: Omarchy's current theme when
+// defaultTheme follows the system: Omarchy's current theme when
 // running on Omarchy, otherwise follow the system's light/dark preference.
 func defaultTheme() string {
 	if hasOmarchy() {
 		return "current"
 	}
 	return "auto"
+}
+
+// baseTheme is the theme an account uses: light, dark, or the system's. Older
+// configs may name any Omarchy theme; those follow the system now.
+func baseTheme(name string) string {
+	if name == "light" || name == "dark" {
+		return name
+	}
+	return defaultTheme()
 }
 
 var darkCache struct {
@@ -85,7 +94,7 @@ func baseBuiltinPalette(dark bool) Palette {
 	}
 }
 
-// paletteFor resolves an account's theme, background and accent into colors.
+// paletteFor resolves an account's theme and its own colors.
 func paletteFor(c AccountConfig) Palette {
 	p := LoadPalette(c.Theme)
 	bg, customBg := parseHex(c.Background)
@@ -98,6 +107,20 @@ func paletteFor(c AccountConfig) Palette {
 			p.Sel = mix(p.Bg, acc, 0.2) // selection follows the new background too
 		}
 	}
+	if fg, ok := parseHex(c.Foreground); ok {
+		p = withForeground(p, fg)
+	}
+	return p
+}
+
+// withForeground changes the text color; headings are a bit stronger than it
+// and secondary text fades towards the background.
+func withForeground(p Palette, fg color.NRGBA) Palette {
+	fg.A = 0xff
+	p.Fg = fg
+	p.Bright = shade(fg, !p.Dark, 0.35)
+	p.Dim = mix(fg, p.Bg, 0.4)
+	p.Muted = mix(fg, p.Bg, 0.7)
 	return p
 }
 
@@ -133,6 +156,9 @@ func withBackground(p Palette, bg color.NRGBA) Palette {
 // backgroundPresets are offered in the theme picker: dark ones, then light ones.
 var backgroundPresets = []string{"#0b0b0e", "#1a1b26", "#1e1e2e", "#282a36", "#ffffff", "#f4f1ea", "#eef1f5"}
 
+// foregroundPresets are the text colors offered: for dark backgrounds, then light.
+var foregroundPresets = []string{"#ffffff", "#d4d4d4", "#fff1d8", "#a5d6ff", "#4a4f57", "#24292f", "#000000"}
+
 func withAccent(p Palette, acc color.NRGBA) Palette {
 	p.Accent = acc
 	p.OnAcc = onColor(acc)
@@ -149,16 +175,19 @@ func onColor(c color.NRGBA) color.NRGBA {
 	return color.NRGBA{0xff, 0xff, 0xff, 0xff}
 }
 
-// suggestAccent picks a preset accent no other account uses.
+// suggestAccent picks the preset that differs most from the other accounts' colors.
 func suggestAccent(used []AccountConfig) string {
-	taken := map[string]bool{}
-	for _, a := range used {
-		taken[strings.ToLower(a.Accent)] = true
-	}
-	for _, c := range accentPresets {
-		if !taken[c] {
-			return c
+	best, bestDist := accentPresets[0], -1
+	for _, p := range accentPresets {
+		dist := 1 << 30
+		for _, a := range used {
+			c, o := hex(p), paletteFor(a).Accent
+			dr, dg, db := int(c.R)-int(o.R), int(c.G)-int(o.G), int(c.B)-int(o.B)
+			dist = min(dist, 2*dr*dr+4*dg*dg+3*db*db) // roughly as the eye sees it
+		}
+		if dist > bestDist {
+			best, bestDist = p, dist
 		}
 	}
-	return accentPresets[0]
+	return best
 }

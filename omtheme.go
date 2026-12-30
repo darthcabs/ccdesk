@@ -1,12 +1,10 @@
 package main
 
-// Omarchy theme loading: every theme ships a colors.toml with a fixed set of keys.
+// Omarchy's current theme: its colors.toml has a fixed set of keys.
 
 import (
 	"image/color"
-	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -34,74 +32,27 @@ type Palette struct {
 	Cyan    color.NRGBA
 }
 
-func themeDirs() []string {
-	return []string{
-		filepath.Join(home(), ".config/omarchy/themes"),
-		"/usr/share/omarchy/themes",
-		filepath.Join(home(), ".local/share/omarchy/themes"),
-	}
-}
-
 func currentThemeDir() string {
 	return filepath.Join(home(), ".local/state/omarchy/current/theme")
 }
 
-func currentThemeName() string {
-	b, err := os.ReadFile(filepath.Join(home(), ".local/state/omarchy/current/theme.name"))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
-// ListThemes returns the names of all installed Omarchy themes.
-func ListThemes() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, d := range themeDirs() {
-		ents, _ := os.ReadDir(d)
-		for _, e := range ents {
-			if seen[e.Name()] {
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(d, e.Name(), "colors.toml")); err == nil {
-				seen[e.Name()] = true
-				out = append(out, e.Name())
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func themeDir(name string) string {
-	if name == "" || name == "current" {
-		return currentThemeDir()
-	}
-	for _, d := range themeDirs() {
-		p := filepath.Join(d, name)
-		if _, err := os.Stat(filepath.Join(p, "colors.toml")); err == nil {
-			return p
-		}
-	}
-	return currentThemeDir()
-}
-
+// LoadPalette loads a base theme: "light", "dark", "auto" (the system's choice
+// of those) or "current" (Omarchy's active theme).
 func LoadPalette(name string) Palette {
-	switch name {
-	case "auto":
+	switch {
+	case name == "light" || name == "dark":
+		return builtinPalette(name == "dark")
+	case name == "auto" || !hasOmarchy():
 		p := builtinPalette(systemDark())
 		p.Name = "auto"
 		return p
-	case "light", "dark":
-		return builtinPalette(name == "dark")
-	case "", "current":
-		if !hasOmarchy() {
-			return builtinPalette(systemDark())
-		}
 	}
+	return omarchyPalette(currentThemeDir())
+}
+
+func omarchyPalette(dir string) Palette {
 	m := map[string]any{}
-	toml.DecodeFile(filepath.Join(themeDir(name), "colors.toml"), &m)
+	toml.DecodeFile(filepath.Join(dir, "colors.toml"), &m)
 	get := func(k string, def string) color.NRGBA {
 		if s, ok := m[k].(string); ok {
 			if c, ok := parseHex(s); ok {
@@ -111,10 +62,7 @@ func LoadPalette(name string) Palette {
 		c, _ := parseHex(def)
 		return c
 	}
-	p := Palette{Name: name}
-	if name == "current" || name == "" {
-		p.Name = "current"
-	}
+	p := Palette{Name: "current"}
 	mode, _ := m["mode"].(string)
 	bg := get("background", "#1a1b26")
 	p.Dark = mode != "light"

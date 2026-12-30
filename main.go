@@ -132,7 +132,7 @@ func watchTheme(a *App) {
 		a.mu.Lock()
 		for _, acct := range a.accounts {
 			t := acct.Cfg.Theme
-			if (omarchyChanged && (t == "current" || t == "")) || (darkChanged && t == "auto") ||
+			if (omarchyChanged && t == "current") || (darkChanged && t == "auto") ||
 				(accentChanged && isBuiltinTheme(t) && acct.Cfg.Accent == "") {
 				acct.Pal = paletteFor(*acct.Cfg)
 			}

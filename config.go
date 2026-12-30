@@ -23,14 +23,16 @@ type AccountConfig struct {
 	// ConfigDir is passed as CLAUDE_CONFIG_DIR (or CODEX_HOME, GROK_HOME).
 	// Empty = the agent's default (~/.claude, ~/.codex, ~/.grok). Unused for Antigravity.
 	ConfigDir string `toml:"config_dir"`
-	// Theme is "auto" (follow the system's light/dark setting), "light", "dark",
-	// an Omarchy theme name, or "current" (Omarchy's active theme).
+	// Theme is "current" (Omarchy's active theme), "auto" (the system's
+	// light/dark setting, where there's no Omarchy), "light" or "dark".
 	Theme string `toml:"theme"`
 	// Accent overrides the theme's accent color ("#rrggbb"); empty = the theme's own.
 	Accent string `toml:"accent,omitempty"`
 	// Background overrides the theme's background ("#rrggbb"); the sidebar,
 	// cards and code blocks are derived from it. Empty = the theme's own.
 	Background string `toml:"background,omitempty"`
+	// Foreground overrides the theme's text color ("#rrggbb"). Empty = the theme's own.
+	Foreground string `toml:"foreground,omitempty"`
 	// DefaultDir is where new sessions start.
 	DefaultDir string `toml:"default_dir"`
 	// Defaults are the settings new sessions start with (mode, model, effort,
@@ -109,30 +111,6 @@ func defaultConfig() Config {
 	}
 }
 
-// accentThemes are suggested for extra accounts, so each account looks different.
-var accentThemes = []string{"tokyo-night", "everforest", "gruvbox", "rose-pine", "kanagawa", "nord", "catppuccin"}
-
-// suggestTheme picks an installed theme not used by any of the given accounts.
-func suggestTheme(used []AccountConfig) string {
-	if !hasOmarchy() {
-		return defaultTheme() // built-in theme; accounts differ by accent instead
-	}
-	have := map[string]bool{}
-	for _, t := range ListThemes() {
-		have[t] = true
-	}
-	taken := map[string]bool{}
-	for _, a := range used {
-		taken[a.Theme] = true
-	}
-	for _, t := range accentThemes {
-		if have[t] && !taken[t] {
-			return t
-		}
-	}
-	return defaultTheme()
-}
-
 // isClaudeDir reports whether dir looks like a Claude Code config folder.
 func isClaudeDir(dir string) bool {
 	for _, f := range []string{".credentials.json", "projects", "settings.json", "history.jsonl"} {
@@ -161,10 +139,7 @@ func detectAccounts() []AccountConfig {
 			continue
 		}
 		name := capitalize(suffix)
-		ac := AccountConfig{Name: name, ConfigDir: shortenHome(m), Theme: suggestTheme(accts), DefaultDir: "~"}
-		if isBuiltinTheme(ac.Theme) {
-			ac.Accent = suggestAccent(append(accts, AccountConfig{Accent: accentPresets[0]}))
-		}
+		ac := AccountConfig{Name: name, ConfigDir: shortenHome(m), Theme: defaultTheme(), Accent: suggestAccent(accts), DefaultDir: "~"}
 		accts = append(accts, ac)
 	}
 	if len(accts) > 1 {
@@ -269,9 +244,7 @@ func loadConfig() Config {
 		dirty = true
 	}
 	for i := range c.Accounts {
-		if c.Accounts[i].Theme == "" {
-			c.Accounts[i].Theme = defaultTheme()
-		}
+		c.Accounts[i].Theme = baseTheme(c.Accounts[i].Theme)
 		if c.Accounts[i].DefaultDir == "" {
 			c.Accounts[i].DefaultDir = "~"
 		}
@@ -286,7 +259,7 @@ func saveConfig(c Config) error {
 	p := configPath()
 	os.MkdirAll(filepath.Dir(p), 0o755)
 	var buf bytes.Buffer
-	buf.WriteString("# ccdesk configuration. Themes are Omarchy theme names (see the theme picker),\n# or \"current\" to follow the active Omarchy theme.\n\n")
+	buf.WriteString("# ccdesk configuration. Each account's theme is \"current\" (follow Omarchy), \"auto\"\n# (follow the system), \"light\" or \"dark\"; its colors can be changed under Colors.\n\n")
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}

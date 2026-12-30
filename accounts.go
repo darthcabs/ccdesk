@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ type acctDraft struct {
 	acct       *Account    // nil for an account added on this screen
 	agent      string      // one of agentIDs (chosen when adding)
 	kind       widget.Enum // kindPersonal or kindEnterprise
+	kindSet    bool        // the user picked the type, so stop suggesting one
 	autoName   string      // the suggested name, replaced as the choices change until edited
 	name       widget.Editor
 	dir        widget.Editor
@@ -29,10 +31,16 @@ type acctDraft struct {
 	theme      string
 	accent     string
 	background string
+	foreground string
 	removed    bool
 
 	themeBtn, loginBtn, removeBtn widget.Clickable
 	agentBtns                     [len(agentIDs)]widget.Clickable // agent choice for a new account
+
+	// color choice for a new account; an existing one has the theme picker
+	color    *colorPicker
+	wheelBtn widget.Clickable
+	wheel    bool // the wheel is open
 }
 
 type accountsScreen struct {
@@ -59,7 +67,7 @@ func (u *UI) openAccounts() {
 	sc.drafts = nil
 	sc.list.Axis = layout.Vertical
 	for _, a := range u.app.accounts {
-		d := &acctDraft{acct: a, agent: a.Cfg.agent(), theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background}
+		d := &acctDraft{acct: a, agent: a.Cfg.agent(), theme: a.Cfg.Theme, accent: a.Cfg.Accent, background: a.Cfg.Background, foreground: a.Cfg.Foreground}
 		d.kind.Value = a.Cfg.kind()
 		d.name = newEditor(a.Cfg.Name)
 		d.dir = newEditor(a.Cfg.ConfigDir)
@@ -72,24 +80,34 @@ func (u *UI) addAccountDraft() {
 	sc := &u.accts
 	var used []AccountConfig
 	for _, d := range sc.drafts {
-		used = append(used, AccountConfig{Theme: d.theme, Accent: firstNonEmpty(d.accent, accentPresets[0])})
+		used = append(used, AccountConfig{Theme: d.theme, Accent: d.accent, Background: d.background})
 	}
-	d := &acctDraft{agent: agentClaude, theme: suggestTheme(used)}
-	if isBuiltinTheme(d.theme) {
-		d.accent = suggestAccent(used)
-	}
-	d.kind.Value = kindPersonal
-	for _, x := range sc.drafts {
-		if !x.removed && x.agent == agentClaude && x.kind.Value == kindPersonal {
-			d.kind.Value = kindEnterprise // the usual second account
-		}
-	}
+	d := &acctDraft{agent: agentClaude, theme: defaultTheme(), accent: suggestAccent(used), color: newColorPicker(accentPresets)}
+	sc.suggestKind(d)
 	d.name = newEditor("")
 	sc.suggestName(d)
 	d.dir = newEditor("")
 	d.defaultDir = newEditor("~")
 	sc.drafts = append(sc.drafts, d)
 	sc.list.Position.First = len(sc.drafts) // scroll to it
+}
+
+// suggestKind preselects a new account's type: Personal, or Enterprise when the
+// agent has only Personal accounts so far. A type the user picked stays.
+func (sc *accountsScreen) suggestKind(d *acctDraft) {
+	if d.acct != nil || d.kindSet {
+		return
+	}
+	has := map[string]bool{}
+	for _, x := range sc.drafts {
+		if x != d && !x.removed && x.agent == d.agent {
+			has[x.kind.Value] = true
+		}
+	}
+	d.kind.Value = kindPersonal
+	if has[kindPersonal] && !has[kindEnterprise] {
+		d.kind.Value = kindEnterprise
+	}
 }
 
 // suggestName names a new account after its agent and type, unless the user
@@ -160,6 +178,7 @@ func (d *acctDraft) config(newDir string) AccountConfig {
 		Theme:      d.theme,
 		Accent:     d.accent,
 		Background: d.background,
+		Foreground: d.foreground,
 	}
 	if d.acct != nil {
 		c.Defaults = d.acct.Cfg.Defaults // set in the menus under the message box
@@ -349,10 +368,20 @@ func (u *UI) layoutAccounts(gtx C) D {
 		for i, id := range agentIDs {
 			if d.agentBtns[i].Clicked(gtx) && d.acct == nil {
 				d.agent = id
+				sc.suggestKind(d)
 				sc.suggestName(d)
 			}
 		}
+		if d.acct == nil {
+			if c, ok := d.color.update(gtx); ok {
+				d.accent = c
+			}
+			if d.wheelBtn.Clicked(gtx) {
+				d.wheel = !d.wheel
+			}
+		}
 		if d.kind.Update(gtx) {
+			d.kindSet = true
 			sc.suggestName(d)
 		}
 		if d.removeBtn.Clicked(gtx) {
@@ -411,7 +440,7 @@ func (u *UI) layoutAccounts(gtx C) D {
 }
 
 func (u *UI) accountCard(gtx C, d *acctDraft) D {
-	pal := paletteFor(AccountConfig{Theme: d.theme, Accent: d.accent, Background: d.background})
+	pal := paletteFor(AccountConfig{Theme: d.theme, Accent: d.accent, Background: d.background, Foreground: d.foreground})
 	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return widget.Border{Color: withAlpha(pal.Accent, 0xa0), CornerRadius: 8, Width: 1.5}.Layout(gtx, func(gtx C) D {
@@ -445,6 +474,12 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 						layout.Rigid(func(gtx C) D { return u.kindRow(gtx, d) }),
 						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(func(gtx C) D {
+							if d.acct != nil {
+								return D{}
+							}
+							return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return u.accentRow(gtx, d, pal.Accent) })
+						}),
+						layout.Rigid(func(gtx C) D {
 							if d.agent == agentAntigravity {
 								return D{}
 							}
@@ -473,9 +508,9 @@ func (u *UI) accountCard(gtx C, d *acctDraft) D {
 								})
 							}
 							if d.acct != nil {
-								kids = append(kids, btn(&d.themeBtn, "Theme: "+themeLabel(*d.acct.Cfg)), btn(&d.loginBtn, "Log in"))
+								kids = append(kids, btn(&d.themeBtn, "Colors…"), btn(&d.loginBtn, "Log in"))
 							} else {
-								kids = append(kids, layout.Rigid(u.label("Theme: "+themeLabel(AccountConfig{Theme: d.theme})+" · save, then log in", u.size*0.78, u.p.Dim, false).Layout))
+								kids = append(kids, layout.Rigid(u.label("Save, then log in", u.size*0.78, u.p.Dim, false).Layout))
 							}
 							kids = append(kids, layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }))
 							kids = append(kids, layout.Rigid(func(gtx C) D { return u.button(gtx, &d.removeBtn, "Remove", u.p.Side, u.p.Red, true) }))
@@ -563,6 +598,31 @@ func (u *UI) kindRow(gtx C, d *acctDraft) D {
 			return u.label("Type", u.size*0.8, u.p.Dim, true).Layout(gtx)
 		}),
 		option(kindPersonal), option(kindEnterprise),
+	)
+}
+
+// accentRow is a new account's color choice.
+func (u *UI) accentRow(gtx C, d *acctDraft, c color.NRGBA) D {
+	return layout.Flex{}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Dp(150)
+			return layout.Inset{Top: 6}.Layout(gtx, u.label("Color", u.size*0.8, u.p.Dim, true).Layout)
+		}),
+		layout.Flexed(1, func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					return u.presetRow(gtx, d.color, d.accent, layout.Rigid(func(gtx C) D {
+						return u.choiceButton(gtx, &d.wheelBtn, "Custom…", d.wheel)
+					}))
+				}),
+				layout.Rigid(func(gtx C) D {
+					if !d.wheel {
+						return D{}
+					}
+					return u.layoutWheel(gtx, d.color, c)
+				}),
+			)
+		}),
 	)
 }
 

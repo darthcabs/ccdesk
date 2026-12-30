@@ -114,10 +114,9 @@ permissions and history, exactly as they are in the terminal.
 - **Several Claude accounts at once**, such as a personal Pro plan and a company Enterprise seat,
   each with its own login, history and look. With a single account, all of the account UI
   disappears.
-- **Themes:** Auto (follows your desktop's light/dark setting, and on Windows its accent color),
-  Light, Dark, and any accent and background color.
-  On [Omarchy](https://omarchy.org) every installed Omarchy theme is available too, and
-  "current" follows the system theme live.
+- **Themes:** follows your system, live: the current theme on [Omarchy](https://omarchy.org),
+  elsewhere the light/dark setting (and on Windows its accent color). Or fixed Light or Dark. Each
+  account can have its own accent, background and text color, picked on a color wheel.
 - **`/login` and `/logout`** work from inside the app.
 - **ChatGPT Codex too:** an account can drive OpenAI's Codex with your ChatGPT plan, in the same
   window (see [ChatGPT Codex accounts](#chatgpt-codex-accounts)).
@@ -313,7 +312,8 @@ account you can set:
   and type, their names are shown instead.
 - **Claude folder**: Claude's default folder (`~/.claude`), or any other folder.
 - **New sessions in**: the project folder new sessions start in.
-- **Theme** and accent color.
+- **Theme** and accent color. A new account's color can be picked right in the form; the rest is
+  under **Colors…** once it's saved.
 
 With several accounts, a color drop beside the New-session button shows which one the next session
 will use. Click the drop to pick another; ccdesk remembers the choice. A session keeps its account
@@ -377,19 +377,19 @@ sidebar carries its account's color, and the sidebar can be filtered by account.
 
 ## Appearance
 
-The **Theme** button in the header, or on an account's card, opens the appearance picker:
+The **Colors…** button in the header, or on an account's card, opens the appearance picker:
 
-- **Mode**: *Auto* follows your desktop's light/dark preference (`org.gnome.desktop.interface
-  color-scheme`, which GNOME, KDE and most current desktops set; on Windows, Settings >
-  Personalization > Colors) and switches live. *Light* and *Dark* are fixed. On Windows the
+- **Theme**: by default ccdesk follows the system, live. On [Omarchy](https://omarchy.org) that's the
+  current Omarchy theme; elsewhere it's the desktop's light/dark preference
+  (`org.gnome.desktop.interface color-scheme`, which GNOME, KDE and most current desktops set; on
+  Windows, Settings > Personalization > Colors). *Light* and *Dark* are fixed. On Windows the
   built-in themes also take the Windows accent color, in the shade Windows' own apps use for the
   mode, unless you pick one.
-- **Accent color**: eight presets, the theme's own accent, or any `#rrggbb`.
-- **Background**: a few presets, the theme's own, or any `#rrggbb`. The sidebar, cards and code
-  blocks follow it, and a light background on a dark theme (or the reverse) switches the text
-  colors too, so it stays readable. Picking a theme goes back to its own background.
-- **Omarchy themes**, when Omarchy is installed: every installed theme, or *current* to follow the
-  system theme as it changes.
+- **Colors**: change the **accent**, **background** and **text** color on top of the theme, with
+  presets, a color wheel, or `#rrggbb` and RGB values. *Reset colors* returns the selected one to the theme's own. The sidebar,
+  cards and code blocks follow the background, and a light background on a dark theme (or the
+  reverse) switches the text colors too, unless you picked one. Picking a theme goes back to its
+  own background and text.
 
 Font and sizes are set in the config file. If a font family isn't found, ccdesk uses another font
 and writes a warning to its log. Some fonts are only found by their short family name: for
@@ -423,9 +423,10 @@ show_thinking      = true            # stream Claude's thinking summaries
 [[account]]
   name        = "Personal"
   config_dir  = ""                   # "" = Claude's default folder, ~/.claude
-  theme       = "auto"               # auto | light | dark | an Omarchy theme | current
+  theme       = "auto"               # auto | current (Omarchy) | light | dark
   accent      = "#3b82f6"            # optional
   background  = "#1a1b26"            # optional; the sidebar, cards and code blocks follow it
+  foreground  = "#d4d4d4"            # optional; the text color
   default_dir = "~/Projects"
 
 [[account]]
@@ -515,7 +516,8 @@ make windows  # cross-compile dist/windows/ccdesk.exe
 | `ui.go` | window layout: sidebar, conversation, message box, menus |
 | `richsel.go`, `markdown.go`, `table.go`, `richhtml.go` | Markdown parsing, selectable rich text, tables, HTML copy |
 | `accounts.go`, `auth.go` | Accounts screen, `/login` and `/logout` |
-| `palette.go`, `omtheme.go` | built-in themes, accents, Omarchy themes |
+| `palette.go`, `omtheme.go` | built-in themes, custom colors, Omarchy's current theme |
+| `colorpick.go` | the color wheel, slider and fields |
 | `ctxmenu.go`, `clip_*.go` | right-click menu, image clipboard |
 | `limits.go` | readable usage-limit messages |
 | `*_unix.go`, `*_windows.go` | platform code: paths, logging, login terminal, clipboard, window, notifications |

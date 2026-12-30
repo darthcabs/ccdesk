@@ -65,12 +65,15 @@ type UI struct {
 	sideT        time.Time // frame time sideP was last advanced
 
 	// theme picker
-	pickerAcct  *Account
-	pickerList  widget.List
-	pickerClose widget.Clickable
-	themeNames  []string
-	themeBtns   map[string]*widget.Clickable
-	palCache    map[string]Palette
+	pickerAcct   *Account
+	pickerList   widget.List
+	pickerClose  widget.Clickable
+	modeBtns     [3]widget.Clickable
+	colors       [3]*colorPicker // by colorNames
+	colorTabs    [3]widget.Clickable
+	colorTab     int
+	colorUnsaved bool // a color is being dragged
+	wheelImg     paint.ImageOp
 
 	welcomeList widget.List
 
@@ -87,12 +90,6 @@ type UI struct {
 	testRowDone   bool
 	accts         accountsScreen
 	pickerDraft   *acctDraft // accounts-screen card that opened the theme picker
-	accentBtns    []*widget.Clickable
-	accentDefault widget.Clickable
-	accentHex     widget.Editor
-	bgBtns        []*widget.Clickable
-	bgDefault     widget.Clickable
-	bgHex         widget.Editor
 	testMenuStage int
 	testMenuAt    time.Time
 	fontWarn      []string // configured fonts that weren't found (warning card until closed)
@@ -100,7 +97,7 @@ type UI struct {
 }
 
 func newUI(app *App) *UI {
-	u := &UI{app: app, filterIdx: -1, themeBtns: map[string]*widget.Clickable{}, palCache: map[string]Palette{}}
+	u := &UI{app: app, filterIdx: -1}
 	u.pane = newPane()
 	u.focus, u.panes = u.pane, []*pane{u.pane}
 	var extraFonts []font.FontFace
@@ -754,7 +751,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 						layout.Rigid(pill),
 						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 						layout.Rigid(func(gtx C) D {
-							return u.button(gtx, &u.themeBtn, "Theme", u.p.Bg, dim, true)
+							return u.button(gtx, &u.themeBtn, "Colors…", u.p.Bg, dim, true)
 						}),
 						layout.Rigid(u.paneButtons),
 					)
@@ -774,7 +771,7 @@ func (u *UI) layoutHeader(gtx C, s *Session) D {
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, title(1)),
 			layout.Rigid(func(gtx C) D {
-				return u.button(gtx, &u.themeBtn, "Theme: "+themeLabel(*a.Cfg), u.p.Bg, dim, true)
+				return u.button(gtx, &u.themeBtn, "Colors…", u.p.Bg, dim, true)
 			}),
 			layout.Rigid(u.paneButtons),
 		)
@@ -1643,121 +1640,86 @@ func (u *UI) centered(gtx C, w layout.Widget) D {
 // ---------------------------------------------------------------------------
 // Theme picker
 
+// colorNames are the colors an account can change on top of its theme.
+var colorNames = [3]string{"Accent", "Background", "Text"}
+
 func (u *UI) openPicker(a *Account) {
 	u.pickerAcct = a
-	u.themeNames = []string{"auto", "light", "dark"}
-	if hasOmarchy() {
-		u.themeNames = append(u.themeNames, "current")
-		u.themeNames = append(u.themeNames, ListThemes()...)
+	u.colorTab = 0
+	for i, presets := range [3][]string{accentPresets, backgroundPresets, foregroundPresets} {
+		u.colors[i] = newColorPicker(presets)
 	}
-	for _, n := range u.themeNames {
-		if u.themeBtns[n] == nil {
-			u.themeBtns[n] = new(widget.Clickable)
-		}
-		if _, ok := u.palCache[n]; !ok || n == "current" {
-			u.palCache[n] = LoadPalette(n)
-		}
-	}
-	u.accentHex.SingleLine = true
-	u.accentHex.SetText(a.Cfg.Accent)
-	u.bgHex.SingleLine = true
-	u.bgHex.SetText(a.Cfg.Background)
 }
 
-// setBackground changes an account's background ("" = the theme's own).
-func (u *UI) setBackground(a *Account, bg string) {
-	a.Cfg.Background = bg
-	a.Pal = paletteFor(*a.Cfg)
-	saveConfig(u.app.cfg)
+// customColor is an account's setting for colorNames[i].
+func (c *AccountConfig) customColor(i int) *string {
+	return [3]*string{&c.Accent, &c.Background, &c.Foreground}[i]
 }
 
-func (u *UI) setAppearance(a *Account, theme, accent string) {
-	a.Cfg.Theme, a.Cfg.Accent = theme, accent
-	a.Pal = paletteFor(*a.Cfg)
-	saveConfig(u.app.cfg)
-}
+func (p Palette) color(i int) color.NRGBA { return [3]color.NRGBA{p.Accent, p.Bg, p.Fg}[i] }
 
-// pickTheme switches an account to a theme, with the theme's own background: a
-// custom one was chosen for the look before. The accent stays, since it's what
-// tells accounts apart.
+// pickTheme switches an account to a theme, with the theme's own background
+// and text: custom ones were chosen for the look before. The accent stays,
+// since it's what tells accounts apart.
 func (u *UI) pickTheme(a *Account, theme string) {
-	a.Cfg.Background = ""
-	u.bgHex.SetText("")
-	u.setAppearance(a, theme, a.Cfg.Accent)
+	a.Cfg.Theme, a.Cfg.Background, a.Cfg.Foreground = theme, "", ""
+	a.Pal = paletteFor(*a.Cfg)
+	saveConfig(u.app.cfg)
+}
+
+// colorDot is one round color choice.
+func (u *UI) colorDot(gtx C, btn *widget.Clickable, c color.NRGBA, selected bool) D {
+	return btn.Layout(gtx, func(gtx C) D {
+		pointer.CursorPointer.Add(gtx.Ops)
+		sz := gtx.Dp(30)
+		disc := func(inset unit.Dp, c color.NRGBA) {
+			in := gtx.Dp(inset)
+			defer op.Offset(image.Pt(in, in)).Push(gtx.Ops).Pop()
+			fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
+		}
+		if selected {
+			disc(0, u.p.Fg)
+			disc(3, u.p.Bg)
+			disc(5, c)
+		} else {
+			disc(0, u.p.Muted) // outline: shows a dot as dark or light as the panel
+			disc(1, c)
+		}
+		return D{Size: image.Pt(sz, sz)}
+	})
 }
 
 func (u *UI) layoutPicker(gtx C) D {
 	a := u.pickerAcct
+	modes := [3]string{defaultTheme(), "light", "dark"}
+	for i, m := range modes {
+		if u.modeBtns[i].Clicked(gtx) {
+			u.pickTheme(a, m)
+		}
+	}
+	dragging := false
+	for i, cp := range u.colors {
+		if u.colorTabs[i].Clicked(gtx) {
+			u.colorTab = i
+		}
+		if c, ok := cp.update(gtx); ok {
+			*a.Cfg.customColor(i) = c
+			a.Pal = paletteFor(*a.Cfg)
+			u.colorUnsaved = true
+		}
+		dragging = dragging || cp.dragging()
+	}
+	if u.colorUnsaved && !dragging {
+		u.colorUnsaved = false
+		saveConfig(u.app.cfg)
+	}
 	if u.pickerClose.Clicked(gtx) {
-		if u.pickerDraft != nil {
-			u.pickerDraft.theme = a.Cfg.Theme
-			u.pickerDraft.accent = a.Cfg.Accent
-			u.pickerDraft.background = a.Cfg.Background
+		if d := u.pickerDraft; d != nil {
+			d.theme, d.accent, d.background, d.foreground = a.Cfg.Theme, a.Cfg.Accent, a.Cfg.Background, a.Cfg.Foreground
 			u.pickerDraft = nil
 		}
 		u.pickerAcct = nil
 		return D{}
-	}
-	for _, n := range u.themeNames {
-		if u.themeBtns[n].Clicked(gtx) {
-			u.pickTheme(a, n)
-		}
-	}
-	for len(u.accentBtns) < len(accentPresets) {
-		u.accentBtns = append(u.accentBtns, new(widget.Clickable))
-	}
-	for i, c := range accentPresets {
-		if u.accentBtns[i].Clicked(gtx) {
-			u.setAppearance(a, a.Cfg.Theme, c)
-			u.accentHex.SetText(c)
-		}
-	}
-	if u.accentDefault.Clicked(gtx) {
-		u.setAppearance(a, a.Cfg.Theme, "")
-		u.accentHex.SetText("")
-	}
-	for len(u.bgBtns) < len(backgroundPresets) {
-		u.bgBtns = append(u.bgBtns, new(widget.Clickable))
-	}
-	for i, c := range backgroundPresets {
-		if u.bgBtns[i].Clicked(gtx) {
-			u.setBackground(a, c)
-			u.bgHex.SetText(c)
-		}
-	}
-	if u.bgDefault.Clicked(gtx) {
-		u.setBackground(a, "")
-		u.bgHex.SetText("")
-	}
-	for {
-		ev, ok := u.bgHex.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.ChangeEvent); ok {
-			t := strings.TrimSpace(u.bgHex.Text())
-			if !strings.HasPrefix(t, "#") {
-				t = "#" + t
-			}
-			if _, ok := parseHex(t); ok && len(t) == 7 && !strings.EqualFold(t, a.Cfg.Background) {
-				u.setBackground(a, strings.ToLower(t))
-			}
-		}
-	}
-	for {
-		ev, ok := u.accentHex.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.ChangeEvent); ok {
-			t := strings.TrimSpace(u.accentHex.Text())
-			if !strings.HasPrefix(t, "#") {
-				t = "#" + t
-			}
-			if _, ok := parseHex(t); ok && len(t) == 7 && !strings.EqualFold(t, a.Cfg.Accent) {
-				u.setAppearance(a, a.Cfg.Theme, strings.ToLower(t))
-			}
-		}
 	}
 
 	p := a.Pal
@@ -1766,107 +1728,50 @@ func (u *UI) layoutPicker(gtx C) D {
 			return layout.Inset{Top: 14, Bottom: 6}.Layout(gtx, u.label(t, u.size*0.8, u.p.Dim, true).Layout)
 		}
 	}
-	themeRow := func(n string) layout.Widget {
+	modeRow := func(i int) layout.Widget {
+		m := modes[i]
+		label := strings.ToUpper(m[:1]) + m[1:]
+		if i == 0 {
+			label = "Follow the system (light)"
+			if LoadPalette(m).Dark {
+				label = "Follow the system (dark)"
+			}
+		}
+		on := a.Cfg.Theme == m
 		return func(gtx C) D {
-			tp := u.palCache[n]
-			if isBuiltinTheme(n) {
-				tp = paletteFor(AccountConfig{Theme: n, Accent: a.Cfg.Accent})
-			}
-			label := n
-			switch n {
-			case "auto":
-				mode := "light"
-				if systemDark() {
-					mode = "dark"
-				}
-				label = "Auto — follow the system (" + mode + " now)"
-			case "light":
-				label = "Light"
-			case "dark":
-				label = "Dark"
-			case "current":
-				label = "Omarchy — current theme (" + currentThemeName() + ")"
-			}
 			return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return u.hoverRow(gtx, u.themeBtns[n], a.Cfg.Theme == n, func(gtx C) D {
+				return u.hoverRow(gtx, &u.modeBtns[i], on, func(gtx C) D {
 					return layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx C) D { return u.swatch(gtx, tp) }),
+							layout.Rigid(func(gtx C) D {
+								return u.swatch(gtx, paletteFor(AccountConfig{Theme: m, Accent: a.Cfg.Accent}))
+							}),
 							layout.Rigid(layout.Spacer{Width: 14}.Layout),
-							layout.Rigid(u.label(label, u.size*0.95, u.p.Fg, a.Cfg.Theme == n).Layout),
+							layout.Rigid(u.label(label, u.size*0.95, u.p.Fg, on).Layout),
 						)
 					})
 				})
 			})
 		}
 	}
-	dot := func(btn *widget.Clickable, c color.NRGBA, selected bool) layout.FlexChild {
-		return layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-				return btn.Layout(gtx, func(gtx C) D {
-					pointer.CursorPointer.Add(gtx.Ops)
-					sz := gtx.Dp(30)
-					if selected {
-						fillRect(gtx, u.p.Fg, image.Pt(sz, sz), sz/2)
-						in := gtx.Dp(3)
-						off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-						fillRect(gtx, u.p.Bg, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
-						off.Pop()
-						in = gtx.Dp(5)
-						off = op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-						fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
-						off.Pop()
-					} else {
-						fillRect(gtx, u.p.Muted, image.Pt(sz, sz), sz/2) // outline: shows a dot as dark or light as the panel
-						in := gtx.Dp(1)
-						off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-						fillRect(gtx, c, image.Pt(sz-2*in, sz-2*in), (sz-2*in)/2)
-						off.Pop()
-					}
-					return D{Size: image.Pt(sz, sz)}
+	tabs := func(gtx C) D {
+		var kids []layout.FlexChild
+		for i, name := range colorNames {
+			kids = append(kids, layout.Rigid(func(gtx C) D {
+				return layout.Inset{Right: 8, Bottom: 12}.Layout(gtx, func(gtx C) D {
+					return u.choiceButton(gtx, &u.colorTabs[i], name, u.colorTab == i)
 				})
-			})
-		})
-	}
-	colorRow := func(presets []string, btns []*widget.Clickable, current string, def *widget.Clickable, hexEd *widget.Editor) layout.Widget {
-		return func(gtx C) D {
-			var kids []layout.FlexChild
-			for i, c := range presets {
-				kids = append(kids, dot(btns[i], hex(c), strings.EqualFold(current, c)))
-			}
-			kids = append(kids,
-				layout.Rigid(func(gtx C) D {
-					fg := u.p.Dim
-					if current == "" {
-						fg = u.p.Fg
-					}
-					return layout.Inset{Right: 12}.Layout(gtx, func(gtx C) D {
-						return u.button(gtx, def, "Theme's own", u.p.Bg, fg, true)
-					})
-				}),
-				layout.Rigid(func(gtx C) D {
-					gtx.Constraints.Max.X = gtx.Dp(130)
-					return u.field(gtx, hexEd, "#rrggbb", u.size*0.85, true, false)
-				}),
-			)
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+			}))
 		}
+		return layout.Flex{}.Layout(gtx, kids...)
 	}
-	accentRow := colorRow(accentPresets, u.accentBtns, a.Cfg.Accent, &u.accentDefault, &u.accentHex)
-	bgRow := colorRow(backgroundPresets, u.bgBtns, a.Cfg.Background, &u.bgDefault, &u.bgHex)
-
-	var rows []layout.Widget
-	rows = append(rows, heading("MODE"))
-	for _, n := range u.themeNames[:3] {
-		rows = append(rows, themeRow(n))
-	}
-	rows = append(rows, heading("ACCENT COLOR"), accentRow, heading("BACKGROUND"), bgRow)
-	if len(u.themeNames) > 3 {
-		rows = append(rows, heading("OMARCHY THEMES"))
-		for _, n := range u.themeNames[3:] {
-			rows = append(rows, themeRow(n))
-		}
+	cp := u.colors[u.colorTab]
+	rows := []layout.Widget{
+		heading("THEME"), modeRow(0), modeRow(1), modeRow(2),
+		heading("COLORS"), tabs,
+		func(gtx C) D { return u.presetRow(gtx, cp, *a.Cfg.customColor(u.colorTab)) },
+		func(gtx C) D { return u.layoutWheel(gtx, cp, p.color(u.colorTab)) },
 	}
 	return layout.Inset{Top: 16, Left: 22, Right: 22, Bottom: 16}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -2343,21 +2248,6 @@ func (u *UI) searchBox(gtx C) D {
 			return e.Layout(gtx)
 		})
 	})
-}
-
-// themeLabel is a short description of an account's appearance.
-func themeLabel(c AccountConfig) string {
-	n := c.Theme
-	switch n {
-	case "current":
-		n = "Omarchy (" + currentThemeName() + ")"
-	case "auto", "light", "dark":
-		n = strings.ToUpper(n[:1]) + n[1:]
-	}
-	if c.Background != "" {
-		n += " · custom background"
-	}
-	return n
 }
 
 // layoutMissingDir explains that a session's folder is gone and offers fixes.

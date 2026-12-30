@@ -73,10 +73,11 @@ func TestAccentOverride(t *testing.T) {
 }
 
 func TestRedIsRed(t *testing.T) {
-	if _, err := os.Stat("/usr/share/omarchy/themes/hackerman/colors.toml"); err != nil {
+	dir := "/usr/share/omarchy/themes/hackerman"
+	if _, err := os.Stat(filepath.Join(dir, "colors.toml")); err != nil {
 		t.Skip("Omarchy themes not installed")
 	}
-	p := LoadPalette("hackerman") // its "red" slot is green
+	p := omarchyPalette(dir) // its "red" slot is green
 	if p.Red.R < 0xc0 || p.Red.G > 0x80 {
 		t.Fatalf("red is %v", p.Red)
 	}

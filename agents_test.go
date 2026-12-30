@@ -102,3 +102,49 @@ func TestSuggestName(t *testing.T) {
 	sc.suggestName(d)
 	check("Mine")
 }
+
+// A new account's type is the one its agent doesn't have yet, else Personal.
+func TestSuggestKind(t *testing.T) {
+	acct := func(agent, kind string) *acctDraft {
+		d := &acctDraft{acct: &Account{}, agent: agent}
+		d.kind.Value = kind
+		return d
+	}
+	pers, ent := acct(agentClaude, kindPersonal), acct(agentClaude, kindEnterprise)
+	gone := acct(agentClaude, kindPersonal)
+	gone.removed = true
+	for i, c := range []struct {
+		have  []*acctDraft
+		agent string
+		want  string
+	}{
+		{nil, agentClaude, kindPersonal},
+		{[]*acctDraft{pers}, agentClaude, kindEnterprise},
+		{[]*acctDraft{ent}, agentClaude, kindPersonal},
+		{[]*acctDraft{pers, ent}, agentClaude, kindPersonal},
+		{[]*acctDraft{gone}, agentClaude, kindPersonal},
+		{[]*acctDraft{pers}, agentGrok, kindPersonal},
+	} {
+		d := &acctDraft{agent: c.agent}
+		sc := &accountsScreen{drafts: append(append([]*acctDraft{}, c.have...), d)}
+		sc.suggestKind(d)
+		if d.kind.Value != c.want {
+			t.Errorf("case %d: %q, want %q", i, d.kind.Value, c.want)
+		}
+	}
+	// switching the agent suggests again, until the user picks a type
+	d := &acctDraft{agent: agentClaude}
+	sc := &accountsScreen{drafts: []*acctDraft{pers, d}}
+	sc.suggestKind(d)
+	d.agent = agentGrok
+	sc.suggestKind(d)
+	if d.kind.Value != kindPersonal {
+		t.Errorf("after switching to a new agent: %q", d.kind.Value)
+	}
+	d.kindSet = true
+	d.agent = agentClaude
+	sc.suggestKind(d)
+	if d.kind.Value != kindPersonal {
+		t.Errorf("the picked type changed to %q", d.kind.Value)
+	}
+}

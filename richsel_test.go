@@ -15,7 +15,7 @@ func testUI() (*UI, layout.Context) {
 	a := &App{cfg: cfg, sessions: map[string]*Session{}, invalidate: func() {}}
 	for i := range a.cfg.Accounts {
 		ac := &a.cfg.Accounts[i]
-		a.accounts = append(a.accounts, &Account{Idx: i, Cfg: ac, Pal: LoadPalette("tokyo-night")})
+		a.accounts = append(a.accounts, &Account{Idx: i, Cfg: ac, Pal: LoadPalette("dark")})
 	}
 	u := newUI(a)
 	u.p = a.accounts[0].Pal
