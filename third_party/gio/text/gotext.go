@@ -323,8 +323,16 @@ func (s *shaperImpl) shapeText(ppem fixed.Int26_6, lc system.Locale, txt []rune)
 		// the face splitting process works by resolving faces for each rune, and
 		// the empty string contains no runes.
 		input.Face = s.faces[0]
+		if input.Face == s.emoji { // ccdesk: a blank line is text
+			if face := s.ResolveFace(' '); face != nil {
+				input.Face = face
+			}
+		}
 	}
-	inputs := s.splitEmojiSpaces(s.joinEmojis(s.segmenter.Split(input, s)))
+	inputs := s.segmenter.Split(input, s)
+	if len(txt) > 0 { // these would drop an empty run, and with it a blank line
+		inputs = s.splitEmojiSpaces(s.joinEmojis(inputs))
+	}
 	// Shape all inputs.
 	if needed := len(inputs) - len(s.outScratchBuf); needed > 0 {
 		s.outScratchBuf = slices.Grow(s.outScratchBuf, needed)
