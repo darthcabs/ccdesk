@@ -32,7 +32,7 @@ func TestSignedOutAgy(t *testing.T) {
 	}
 	cfg := AccountConfig{Name: "Antigravity", Agent: agentAntigravity}
 	a := &Account{Cfg: &cfg}
-	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, invalidate: func() {}}
+	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, focused: true, invalidate: func() {}} // focused: no desktop notifications
 	app.cfg.Agy = bin
 	app.startAccount(a)
 	defer a.client.Close()
@@ -87,7 +87,7 @@ func TestAgySettingsSessionIsDeleted(t *testing.T) {
 	}
 	cfg := AccountConfig{Name: "Antigravity", Agent: agentAntigravity}
 	a := &Account{Cfg: &cfg}
-	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, invalidate: func() {}}
+	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, focused: true, invalidate: func() {}} // focused: no desktop notifications
 	app.cfg.Agy = bin
 	app.startAccount(a)
 	defer a.client.Close()
@@ -155,7 +155,7 @@ func TestSessionDefaults(t *testing.T) {
 			}
 			cfg := AccountConfig{Name: "Antigravity", Agent: agentAntigravity, Defaults: c.defaults}
 			a := &Account{Cfg: &cfg}
-			app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, invalidate: func() {}}
+			app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, focused: true, invalidate: func() {}} // focused: no desktop notifications
 			app.cfg.Agy = bin
 			app.startAccount(a)
 			defer a.client.Close()
@@ -211,7 +211,7 @@ func TestSessionDefaults(t *testing.T) {
 func TestToggleDefault(t *testing.T) {
 	fakeHome(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	app := &App{cfg: Config{Accounts: []AccountConfig{{Name: "A"}, {Name: "B"}}}, invalidate: func() {}}
+	app := &App{cfg: Config{Accounts: []AccountConfig{{Name: "A"}, {Name: "B"}}}, focused: true, invalidate: func() {}} // focused: no desktop notifications
 	a := &Account{Cfg: &app.cfg.Accounts[0], NewCfg: []ConfigOption{{ID: "effort", CurrentValue: "low"}}}
 	app.accounts = []*Account{a}
 	o := &ConfigOption{ID: "effort", Name: "Effort", CurrentValue: "high"}

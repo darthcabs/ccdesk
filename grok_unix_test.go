@@ -36,7 +36,7 @@ func TestGrokSessions(t *testing.T) {
 	}
 	cfg := AccountConfig{Name: "Grok", Agent: agentGrok, Defaults: map[string]string{"mode": grokAuto}}
 	a := &Account{Cfg: &cfg}
-	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, invalidate: func() {}}
+	app := &App{sessions: map[string]*Session{}, accounts: []*Account{a}, focused: true, invalidate: func() {}} // focused: no desktop notifications
 	app.cfg.Grok = bin
 	app.startAccount(a)
 	defer a.client.Close()
